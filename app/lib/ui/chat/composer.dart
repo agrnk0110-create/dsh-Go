@@ -629,7 +629,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                     },
                     readOnly: dictating || phase == VoicePhase.starting,
                     expands: fullscreen,
-                    minLines: fullscreen ? null : 1,
+                    minLines: fullscreen ? null : 2,
                     maxLines: fullscreen ? null : widget.maxLines,
                     textAlignVertical: fullscreen ? TextAlignVertical.top : null,
                     keyboardType: TextInputType.multiline,
@@ -639,7 +639,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                     cursorColor: theme.colorScheme.primary,
                     decoration: InputDecoration(
                       hintText: fullscreen ? l10n.chatComposerHint : hint,
-                      hintMaxLines: 1,
+                      hintMaxLines: 2,
                       hintStyle: theme.textTheme.bodyLarge?.copyWith(
                         fontSize: _fontSize,
                         color: dsh.textTertiary,
