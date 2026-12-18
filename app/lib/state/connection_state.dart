@@ -11,6 +11,7 @@ import '../remote/computer/computer_road.dart';
 import '../remote/link_status.dart';
 import '../remote/network_watch.dart';
 import '../remote/relay/relay_backend.dart';
+import '../remote/service/service_host_link.dart';
 import '../remote/ssh/ssh_link.dart';
 import '../remote/ssh/ssh_transport.dart';
 import '../runtime/runtime_bridge.dart';
@@ -63,13 +64,20 @@ class HostConnection {
   final String? workingDirectory;
 }
 
-typedef LocalClientConnector = Future<DshClient> Function({required Uri baseUri, required String token});
+typedef LocalClientConnector = Future<DshClient> Function({
+  required Uri baseUri,
+  required String token,
+});
 
 /// [DshClient.connect]; tests swap it to decide when a connect finishes.
 final localClientConnectorProvider = Provider<LocalClientConnector>(
   (ref) =>
-      ({required baseUri, required token}) =>
-          DshClient.connect(baseUri: baseUri, token: token, backgroundLists: true, startMux: false),
+      ({required baseUri, required token}) => DshClient.connect(
+        baseUri: baseUri,
+        token: token,
+        backgroundLists: true,
+        startMux: false,
+      ),
 );
 
 /// Connects to the local `dsh web` once the native runtime reports it running.
@@ -97,7 +105,9 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     final endpoint = r.watch(
       localRuntimeProvider.select((s) {
         final st = s.status;
-        return st.phase == RuntimePhase.running ? (st.baseUrl, st.token) : (null, null);
+        return st.phase == RuntimePhase.running
+            ? (st.baseUrl, st.token)
+            : (null, null);
       }),
     );
     final (baseUrl, token) = endpoint;
@@ -112,7 +122,10 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
       if (!r.mounted) return null;
     }
 
-    final client = await r.read(localClientConnectorProvider)(baseUri: Uri.parse(baseUrl), token: token);
+    final client = await r.read(localClientConnectorProvider)(
+      baseUri: Uri.parse(baseUrl),
+      token: token,
+    );
     if (!r.mounted) {
       await client.close();
       return null;
@@ -147,7 +160,8 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     final apiKey = r.read(settingsProvider).apiKey;
     if (apiKey.isNotEmpty) await _pushKey(client, apiKey);
     if (!r.mounted) return null;
-    if (readyFailure case final failure?) Error.throwWithStackTrace(failure.$1, failure.$2);
+    if (readyFailure case final failure?)
+      Error.throwWithStackTrace(failure.$1, failure.$2);
     final connection = HostConnection(client: client, isLocal: true);
     // HTTP is usable now; keep build pending so ready failures retain Riverpod's retry policy.
     state = AsyncData(connection);
@@ -157,7 +171,11 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     // lost them; never awaited (the catalog refreshes when they land).
     unawaited(
       healProviderKeys(
-        ClientProviderBackend(client, isLocal: true, hostLabel: appL10n.commonThisPhone),
+        ClientProviderBackend(
+          client,
+          isLocal: true,
+          hostLabel: appL10n.commonThisPhone,
+        ),
         r.read(providerKeyVaultProvider),
       ).catchError((_) => const <String>[]),
     );
@@ -177,9 +195,10 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
   }
 }
 
-final localConnectionProvider = AsyncNotifierProvider<LocalConnectionController, HostConnection?>(
-  LocalConnectionController.new,
-);
+final localConnectionProvider =
+    AsyncNotifierProvider<LocalConnectionController, HostConnection?>(
+      LocalConnectionController.new,
+    );
 
 // ── Remote links ─────────────────────────────────────────────────────────────
 
@@ -187,7 +206,9 @@ final localConnectionProvider = AsyncNotifierProvider<LocalConnectionController,
 final networkKicksProvider = Provider<Stream<void>>((ref) => networkKicks());
 
 /// Opens SSH connections (dartssh2); tests swap in a fake server.
-final sshTransportFactoryProvider = Provider<SshTransportFactory>((ref) => DartSshTransport.connect);
+final sshTransportFactoryProvider = Provider<SshTransportFactory>(
+  (ref) => DartSshTransport.connect,
+);
 
 /// Builds the link for one remote host. Overridable so tests can inject fake
 /// transports.
@@ -210,42 +231,73 @@ final sshLinkFactoryProvider = Provider<SshLinkFactory>(
 );
 
 /// Where the app reaches this computer's own host (desktop; its app overrides it).
-final thisHostPlaceProvider = Provider<Future<AgentHostPlace> Function()?>((ref) => null);
+final thisHostPlaceProvider = Provider<Future<AgentHostPlace> Function()?>(
+  (ref) => null,
+);
 
 /// The way to a computer: its loopback for this one, its gateway for a paired one; null for one
 /// that is not known.
-final computerRoadProvider = Provider.autoDispose.family<ComputerRoad?, HostRef>((ref, host) {
-  ComputerRoad? road;
-  if (host.isThisComputer) {
-    final place = ref.watch(thisHostPlaceProvider);
-    if (place != null) road = LoopbackRoad(place);
-  } else if (ref.watch(computersProvider.select((s) => s.byId(host.id)?.key)) != null) {
-    final computers = ref.read(computersProvider.notifier);
-    road = GatewayRoad(() {
-      final computer = ref.read(computersProvider).byId(host.id);
-      if (computer == null) throw const GatewayException('unknown');
-      return computers.dial(computer);
+final computerRoadProvider = Provider.autoDispose
+    .family<ComputerRoad?, HostRef>((ref, host) {
+      ComputerRoad? road;
+      if (host.isThisComputer) {
+        final place = ref.watch(thisHostPlaceProvider);
+        if (place != null) road = LoopbackRoad(place);
+      } else if (ref.watch(
+            computersProvider.select((s) => s.byId(host.id)?.key),
+          ) !=
+          null) {
+        final computers = ref.read(computersProvider.notifier);
+        road = GatewayRoad(() {
+          final computer = ref.read(computersProvider).byId(host.id);
+          if (computer == null) throw const GatewayException('unknown');
+          return computers.dial(computer);
+        });
+      }
+      return road;
     });
-  }
-  return road;
-});
 
 /// The live link to a remote host; null for 本机 or an unknown host. Kept while
 /// something watches it (the active connection, a status row); closed after.
-final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, host) {
+final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((
+  ref,
+  host,
+) {
   switch (host.kind) {
     case HostKind.local:
       return null;
     case HostKind.ssh:
       // Reconnect only for changes that matter to the session (not a rename
       // or a freshly pinned key).
-      final key = ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.connectionKey));
+      final key = ref.watch(
+        hostsProvider.select((s) => s.sshById(host.id)?.connectionKey),
+      );
       if (key == null) return null;
       final config = ref.read(hostsProvider).sshById(host.id)!;
+      if (config.serviceUrl != null) {
+        // 服务商线路：HTTPS 直连 DSH Web，不经过 SSH / WebRTC。
+        final line = ServiceHostLink(
+          config: config,
+          loadSecrets: () =>
+              ref.read(hostsProvider.notifier).loadSecrets(host.id),
+          saveCookie: (cookie) => ref
+              .read(hostsProvider.notifier)
+              .saveServiceCookie(host.id, cookie),
+          kicks: ref.read(networkKicksProvider),
+        );
+        ref.listen(hostsProvider.select((s) => s.sshById(host.id)), (_, next) {
+          if (next != null && next.connectionKey == line.config.connectionKey)
+            line.updateConfig(next);
+        });
+        _observeRemoteLink(ref, line, HostKind.ssh);
+        ref.onDispose(() => unawaited(line.close()));
+        return line;
+      }
       final link = ref.read(sshLinkFactoryProvider)(ref, config);
       // Renames, cwd and re-pinned keys apply in place.
       ref.listen(hostsProvider.select((s) => s.sshById(host.id)), (_, next) {
-        if (next != null && next.connectionKey == link.config.connectionKey) link.updateConfig(next);
+        if (next != null && next.connectionKey == link.config.connectionKey)
+          link.updateConfig(next);
       });
       _observeRemoteLink(ref, link, host.kind);
       ref.onDispose(() => unawaited(link.close()));
@@ -279,7 +331,8 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
       );
       _observeRemoteLink(ref, link, host.kind);
       final statuses = link.statuses.listen((status) {
-        if (status.phase == HostLinkPhase.failed && status.error?.kind == HostLinkErrorKind.notLoggedIn) {
+        if (status.phase == HostLinkPhase.failed &&
+            status.error?.kind == HostLinkErrorKind.notLoggedIn) {
           unawaited(ref.read(relayAccountProvider.notifier).recheck());
         }
       });
@@ -300,19 +353,23 @@ void _observeRemoteLink(Ref ref, HostLink link, HostKind kind) {
     switch (status.phase) {
       case HostLinkPhase.connecting:
       case HostLinkPhase.reconnecting:
-        settle ??= ref.read(usageStatsProvider.notifier).beginOperation(switch ((kind, reachedReady)) {
-          (HostKind.ssh, false) => UsageOperation.sshInitial,
-          (HostKind.ssh, true) => UsageOperation.sshReconnect,
-          (_, false) => UsageOperation.relayInitial,
-          (_, true) => UsageOperation.relayReconnect,
-        });
+        settle ??= ref.read(usageStatsProvider.notifier).beginOperation(
+          switch ((kind, reachedReady)) {
+            (HostKind.ssh, false) => UsageOperation.sshInitial,
+            (HostKind.ssh, true) => UsageOperation.sshReconnect,
+            (_, false) => UsageOperation.relayInitial,
+            (_, true) => UsageOperation.relayReconnect,
+          },
+        );
       case HostLinkPhase.connected:
         reachedReady = true;
         settle?.call(UsageOutcome.ready);
         settle = null;
       case HostLinkPhase.failed:
         settle?.call(
-          status.error?.kind == HostLinkErrorKind.hostKeyRejected ? UsageOutcome.cancelled : UsageOutcome.failed,
+          status.error?.kind == HostLinkErrorKind.hostKeyRejected
+              ? UsageOutcome.cancelled
+              : UsageOutcome.failed,
         );
         settle = null;
       case HostLinkPhase.idle:
@@ -327,24 +384,40 @@ void _observeRemoteLink(Ref ref, HostLink link, HostKind kind) {
 }
 
 /// Status of a host's link for the UI (idle for 本机).
-final hostLinkStatusProvider = StreamProvider.autoDispose.family<HostLinkStatus, HostRef>((ref, host) {
-  final link = ref.watch(hostLinkProvider(host));
-  if (link == null) return Stream.value(HostLinkStatus.idle);
-  return Stream.multi((controller) {
-    // Subscribe before sampling so a broadcast cannot slip between them.
-    // Deliver asynchronously: opening a link can emit during another provider's build.
-    final sub = link.statuses.listen(controller.add, onError: controller.addError, onDone: controller.close);
-    controller.add(link.status);
-    controller.onCancel = sub.cancel;
-  });
-});
+final hostLinkStatusProvider = StreamProvider.autoDispose
+    .family<HostLinkStatus, HostRef>((ref, host) {
+      final link = ref.watch(hostLinkProvider(host));
+      if (link == null) return Stream.value(HostLinkStatus.idle);
+      return Stream.multi((controller) {
+        // Subscribe before sampling so a broadcast cannot slip between them.
+        // Deliver asynchronously: opening a link can emit during another provider's build.
+        final sub = link.statuses.listen(
+          controller.add,
+          onError: controller.addError,
+          onDone: controller.close,
+        );
+        controller.add(link.status);
+        controller.onCancel = sub.cancel;
+      });
+    });
 
 /// Display name of a host as currently known.
-final hostNameProvider = Provider.autoDispose.family<String?, HostRef>((ref, host) {
+final hostNameProvider = Provider.autoDispose.family<String?, HostRef>((
+  ref,
+  host,
+) {
   return switch (host.kind) {
     HostKind.local => appL10n.commonThisPhone,
-    HostKind.ssh => ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.name)),
-    HostKind.relay => ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
+    HostKind.ssh => ref.watch(
+      hostsProvider.select((s) => s.sshById(host.id)?.name),
+    ),
+    HostKind.relay =>
+      ref.watch(
+            relayAccountProvider.select(
+              (a) => a.value?.hostById(host.id)?.name,
+            ),
+          ) ??
+          host.name,
     HostKind.computer =>
       host.isThisComputer
           ? appL10n.computerThisComputer
@@ -365,12 +438,17 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
     var name = ref.read(hostNameProvider(host));
 
     HostConnection wrap(DshClient client) => HostConnection(
-      client: link is SshHostLink ? (client..agentHost = ref.read(agentHostProvider(host).notifier).connect) : client,
+      client: link is SshHostLink
+          ? (client
+              ..agentHost = ref.read(agentHostProvider(host).notifier).connect)
+          : client,
       name: name,
       isLocal: false,
       kind: host.kind,
       hostId: host.id,
-      workingDirectory: link is SshHostLink ? link.resolvedWorkingDirectory : null,
+      workingDirectory: link is SshHostLink
+          ? link.resolvedWorkingDirectory
+          : null,
       hasDsh: link is! ComputerLink || link.hasDsh,
     );
 
@@ -378,17 +456,23 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
       name = next;
       // A label change keeps the current client; it must not revive a previous one.
       if (!state.isLoading && !state.hasError) {
-        if (state.value case final connection?) state = AsyncData(wrap(connection.client));
+        if (state.value case final connection?)
+          state = AsyncData(wrap(connection.client));
       }
     });
 
     if (link is SshHostLink) {
-      ref.listen(hostsProvider.select((s) => s.sshById(host.id)), (previous, next) {
-        if (next == null || next.connectionKey != link.config.connectionKey) return;
+      ref.listen(hostsProvider.select((s) => s.sshById(host.id)), (
+        previous,
+        next,
+      ) {
+        if (next == null || next.connectionKey != link.config.connectionKey)
+          return;
         // hostLinkProvider does this too; doing it here first keeps wrap() current.
         link.updateConfig(next);
         if (next.workingDirectory != previous?.workingDirectory) {
-          if (link.currentClient case final client?) state = AsyncData(wrap(client));
+          if (link.currentClient case final client?)
+            state = AsyncData(wrap(client));
         }
         // A reset and re-pinned key: connect again instead of staying failed.
         if (next.hostKeyFingerprint != previous?.hostKeyFingerprint &&
@@ -397,13 +481,16 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
         }
       });
     }
-    final clients = link.clients.listen((client) => state = AsyncData(wrap(client)));
+    final clients = link.clients.listen(
+      (client) => state = AsyncData(wrap(client)),
+    );
     // Agents on a computer have a host of their own, as long as this connection is kept.
     if (link is SshHostLink) ref.listen(agentHostProvider(host), (_, _) {});
     // After a failed first open, the link may still come back on its own
     // (network kick, "重试"): pick the client up then.
     final statuses = link.statuses.listen((s) {
-      if (s.isConnected && state.hasError && !state.isLoading) ref.invalidateSelf();
+      if (s.isConnected && state.hasError && !state.isLoading)
+        ref.invalidateSelf();
     });
     ref.onDispose(() {
       unawaited(clients.cancel());
@@ -423,7 +510,8 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
     if (link == null) return;
     final phase = link.status.phase;
     // A link still retrying on its own just skips its wait.
-    if (phase != HostLinkPhase.reconnecting && (phase == HostLinkPhase.failed || state.hasError)) {
+    if (phase != HostLinkPhase.reconnecting &&
+        (phase == HostLinkPhase.failed || state.hasError)) {
       ref.invalidateSelf();
     } else {
       link.retry();
@@ -432,13 +520,18 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
 }
 
 final remoteConnectionProvider = AsyncNotifierProvider.autoDispose
-    .family<RemoteConnectionController, HostConnection?, HostRef>(RemoteConnectionController.new);
+    .family<RemoteConnectionController, HostConnection?, HostRef>(
+      RemoteConnectionController.new,
+    );
 
 /// Passive observations of the active connection. Exported values contain
 /// enum names, booleans and numbers, never host identifiers or raw errors.
 /// Reading a snapshot does not observe or rebuild any connection provider.
 class ConnectionDiagnostics {
-  static const _unobserved = <String, Object?>{'host': 'not_observed', 'state': 'not_observed'};
+  static const _unobserved = <String, Object?>{
+    'host': 'not_observed',
+    'state': 'not_observed',
+  };
   static const _historyLimit = 40;
   Map<String, Object?> _value = _unobserved;
   final _changes = StreamController<void>.broadcast();
@@ -493,7 +586,10 @@ class ConnectionDiagnostics {
     // Install only from a normal observation, after activeHost is already in
     // use. Keep ownership changes visible across coalesced rebuilds and gaps;
     // reading a diagnostics snapshot alone never installs this listener.
-    _hostSubscription ??= ref.container.listen(activeHostProvider, (previous, next) {
+    _hostSubscription ??= ref.container.listen(activeHostProvider, (
+      previous,
+      next,
+    ) {
       if (previous == next) return;
       _releaseHistory();
       _value = _unobserved;
@@ -570,12 +666,17 @@ class ConnectionDiagnostics {
       'attempt': status.attempt,
       if (status.path case final path?) 'transport': path.name,
       if (status.network case final network?) ...{
-        if (network.connectDuration case final duration?) 'connectDurationMs': duration.inMilliseconds,
-        if (network.roundTripTime case final duration?) 'roundTripTimeMs': duration.inMilliseconds,
+        if (network.connectDuration case final duration?)
+          'connectDurationMs': duration.inMilliseconds,
+        if (network.roundTripTime case final duration?)
+          'roundTripTimeMs': duration.inMilliseconds,
         'fallbackReason': ?network.safeFallbackReason,
-        if (network.localIpVersion case final version?) 'localIpVersion': version.name,
-        if (network.remoteIpVersion case final version?) 'remoteIpVersion': version.name,
-        if (network.iceProtocol case final protocol?) 'iceProtocol': protocol.name,
+        if (network.localIpVersion case final version?)
+          'localIpVersion': version.name,
+        if (network.remoteIpVersion case final version?)
+          'remoteIpVersion': version.name,
+        if (network.iceProtocol case final protocol?)
+          'iceProtocol': protocol.name,
       },
       if (status.error case final error?) ...{
         'errorKind': error.kind.name,
@@ -650,19 +751,27 @@ AsyncValue<HostConnection?> _connectionForHost(Ref ref, HostRef host) {
     case HostKind.local:
       return ref.watch(localConnectionProvider);
     case HostKind.ssh:
-      final known = ref.watch(hostsProvider.select((s) => !s.loaded || s.sshById(host.id) != null));
+      final known = ref.watch(
+        hostsProvider.select((s) => !s.loaded || s.sshById(host.id) != null),
+      );
       if (!known) return ref.watch(localConnectionProvider);
       final loaded = ref.watch(hostsProvider.select((s) => s.loaded));
-      if (!loaded) return ref.watch(hostsProvider.select((s) => s.readError)) ?? const AsyncLoading();
+      if (!loaded)
+        return ref.watch(hostsProvider.select((s) => s.readError)) ??
+            const AsyncLoading();
       return ref.watch(remoteConnectionProvider(host));
     case HostKind.relay:
       return ref.watch(remoteConnectionProvider(host));
     case HostKind.computer:
       final known = ref.watch(
-        computersProvider.select((s) => host.isThisComputer || !s.loaded || s.byId(host.id) != null),
+        computersProvider.select(
+          (s) => host.isThisComputer || !s.loaded || s.byId(host.id) != null,
+        ),
       );
       if (!known) return ref.watch(localConnectionProvider);
-      if (!host.isThisComputer && !ref.watch(computersProvider.select((s) => s.loaded))) return const AsyncLoading();
+      if (!host.isThisComputer &&
+          !ref.watch(computersProvider.select((s) => s.loaded)))
+        return const AsyncLoading();
       return ref.watch(remoteConnectionProvider(host));
   }
 }

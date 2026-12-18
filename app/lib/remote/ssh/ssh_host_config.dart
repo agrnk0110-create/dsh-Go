@@ -26,6 +26,7 @@ class SshHostConfig {
     this.workingDirectory,
     this.hostKeyType,
     this.hostKeyFingerprint,
+    this.serviceUrl,
   });
 
   /// Stable id (`ssh-<hex>`); also the secret-store namespace.
@@ -58,14 +59,28 @@ class SshHostConfig {
   final String? hostKeyType;
   final String? hostKeyFingerprint;
 
+  /// HTTPS 服务商线路：直接连 DSH Web 的 HTTP API（例如 ZeroNews 隧道）。
+  /// 非空时这条记录走 ServiceHostLink，而不是 SSH。
+  final String? serviceUrl;
+
   String get address => port == 22 ? '$user@$host' : '$user@$host:$port';
 
-  bool get usesDefaultCommand => launchCommand.trim() == defaultDshLaunchCommand;
+  bool get usesDefaultCommand =>
+      launchCommand.trim() == defaultDshLaunchCommand;
 
   /// Fields that require a new SSH session when they change (name and the
   /// pinned key don't).
-  String get connectionKey =>
-      [host, port, user, auth.name, dshMode.name, remotePort, compression, launchCommand.trim()].join('\u0000');
+  String get connectionKey => [
+    host,
+    port,
+    user,
+    auth.name,
+    dshMode.name,
+    remotePort,
+    compression,
+    launchCommand.trim(),
+    serviceUrl?.trim(),
+  ].join('\u0000');
 
   /// Changing where we connect forgets the pinned key: it belonged to the old
   /// machine.
@@ -82,8 +97,11 @@ class SshHostConfig {
     String? Function()? workingDirectory,
     String? Function()? hostKeyType,
     String? Function()? hostKeyFingerprint,
+    String? serviceUrl,
   }) {
-    final moved = (host != null && host != this.host) || (port != null && port != this.port);
+    final moved =
+        (host != null && host != this.host) ||
+        (port != null && port != this.port);
     return SshHostConfig(
       id: id,
       name: name ?? this.name,
@@ -95,9 +113,16 @@ class SshHostConfig {
       dshMode: dshMode ?? this.dshMode,
       remotePort: remotePort ?? this.remotePort,
       compression: compression ?? this.compression,
-      workingDirectory: workingDirectory != null ? workingDirectory() : this.workingDirectory,
-      hostKeyType: hostKeyType != null ? hostKeyType() : (moved ? null : this.hostKeyType),
-      hostKeyFingerprint: hostKeyFingerprint != null ? hostKeyFingerprint() : (moved ? null : this.hostKeyFingerprint),
+      workingDirectory: workingDirectory != null
+          ? workingDirectory()
+          : this.workingDirectory,
+      hostKeyType: hostKeyType != null
+          ? hostKeyType()
+          : (moved ? null : this.hostKeyType),
+      hostKeyFingerprint: hostKeyFingerprint != null
+          ? hostKeyFingerprint()
+          : (moved ? null : this.hostKeyFingerprint),
+      serviceUrl: serviceUrl ?? this.serviceUrl,
     );
   }
 
@@ -115,6 +140,7 @@ class SshHostConfig {
     if (workingDirectory != null) 'workingDirectory': workingDirectory,
     if (hostKeyType != null) 'hostKeyType': hostKeyType,
     if (hostKeyFingerprint != null) 'hostKeyFingerprint': hostKeyFingerprint,
+    if (serviceUrl != null) 'serviceUrl': serviceUrl,
   };
 
   static SshHostConfig? fromJson(Object? raw) {
@@ -122,13 +148,20 @@ class SshHostConfig {
     final id = raw['id'];
     final host = raw['host'];
     final user = raw['user'];
-    if (id is! String || host is! String || user is! String || id.isEmpty || host.isEmpty) return null;
+    if (id is! String ||
+        host is! String ||
+        user is! String ||
+        id.isEmpty ||
+        host.isEmpty)
+      return null;
     final name = raw['name'];
     final port = raw['port'];
     final command = raw['launchCommand'];
     final cwd = raw['workingDirectory'];
     final remotePort = raw['remotePort'];
-    if (raw['dshMode'] == 'attachOnly' && (remotePort is! int || remotePort < 1 || remotePort > 65535)) {
+    final serviceUrl = raw['serviceUrl'];
+    if (raw['dshMode'] == 'attachOnly' &&
+        (remotePort is! int || remotePort < 1 || remotePort > 65535)) {
       return null;
     }
     return SshHostConfig(
@@ -137,20 +170,37 @@ class SshHostConfig {
       host: host,
       port: port is int && port > 0 && port < 65536 ? port : 22,
       user: user,
-      auth: SshAuthMethod.values.firstWhere((m) => m.name == raw['auth'], orElse: () => SshAuthMethod.password),
-      launchCommand: command is String && command.trim().isNotEmpty ? command : defaultDshLaunchCommand,
+      auth: SshAuthMethod.values.firstWhere(
+        (m) => m.name == raw['auth'],
+        orElse: () => SshAuthMethod.password,
+      ),
+      launchCommand: command is String && command.trim().isNotEmpty
+          ? command
+          : defaultDshLaunchCommand,
       workingDirectory: cwd is String && cwd.trim().isNotEmpty ? cwd : null,
-      dshMode: raw['dshMode'] == 'attachOnly' ? SshDshMode.attachOnly : SshDshMode.managed,
-      remotePort: remotePort is int && remotePort > 0 && remotePort < 65536 ? remotePort : 3080,
-      compression: raw['compression'] is bool ? raw['compression'] as bool : true,
+      dshMode: raw['dshMode'] == 'attachOnly'
+          ? SshDshMode.attachOnly
+          : SshDshMode.managed,
+      remotePort: remotePort is int && remotePort > 0 && remotePort < 65536
+          ? remotePort
+          : 3080,
+      compression: raw['compression'] is bool
+          ? raw['compression'] as bool
+          : true,
       hostKeyType: raw['hostKeyType'] as String?,
       hostKeyFingerprint: raw['hostKeyFingerprint'] as String?,
+      serviceUrl: serviceUrl is String && serviceUrl.isNotEmpty
+          ? serviceUrl
+          : null,
     );
   }
 
   static String newId([math.Random? random]) {
     final r = random ?? math.Random.secure();
-    final hex = List.generate(8, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    final hex = List.generate(
+      8,
+      (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
     return 'ssh-$hex';
   }
 
@@ -169,17 +219,37 @@ class SshHostConfig {
       other.compression == compression &&
       other.workingDirectory == workingDirectory &&
       other.hostKeyType == hostKeyType &&
-      other.hostKeyFingerprint == hostKeyFingerprint;
+      other.hostKeyFingerprint == hostKeyFingerprint &&
+      other.serviceUrl == serviceUrl;
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, host, port, user, auth, launchCommand, dshMode, remotePort, compression,
-          workingDirectory, hostKeyType, hostKeyFingerprint);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    host,
+    port,
+    user,
+    auth,
+    launchCommand,
+    dshMode,
+    remotePort,
+    compression,
+    workingDirectory,
+    hostKeyType,
+    hostKeyFingerprint,
+    serviceUrl,
+  );
 }
 
 /// The secret material for one SSH host, loaded from the [SecretStore].
 class SshSecrets {
-  const SshSecrets({this.password, this.privateKey, this.passphrase, this.attachToken});
+  const SshSecrets({
+    this.password,
+    this.privateKey,
+    this.passphrase,
+    this.attachToken,
+    this.serviceCookie,
+  });
 
   final String? password;
 
@@ -190,10 +260,16 @@ class SshSecrets {
   /// Launch token supplied by the owner of an existing DSH instance.
   final String? attachToken;
 
+  /// 服务商线路登录 DSH Web 后的会话 cookie（JSON 编码的 DshCookie）。
+  final String? serviceCookie;
+
   static String passwordKey(String hostId) => 'ssh.$hostId.password';
   static String privateKeyKey(String hostId) => 'ssh.$hostId.privateKey';
   static String passphraseKey(String hostId) => 'ssh.$hostId.passphrase';
   static String attachTokenKey(String hostId) => 'ssh.$hostId.attachToken';
+  static String serviceCookieKey(String hostId) => 'ssh.$hostId.serviceCookie';
 
-  bool get isEmpty => (password == null || password!.isEmpty) && (privateKey == null || privateKey!.trim().isEmpty);
+  bool get isEmpty =>
+      (password == null || password!.isEmpty) &&
+      (privateKey == null || privateKey!.trim().isEmpty);
 }
