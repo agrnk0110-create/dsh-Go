@@ -294,8 +294,8 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
             SettingsTile(
               icon: AppIcons.add,
               tinted: false,
-              title: const Text('服务商线路（HTTPS）'),
-              subtitle: const Text('ZeroNews 等 HTTPS 隧道，直连 DSH Web'),
+              title: '服务商线路（HTTPS）',
+              subtitle: 'ZeroNews 等 HTTPS 隧道，直连 DSH Web',
               onTap: () => unawaited(_addServiceLine()),
             ),
           ],
