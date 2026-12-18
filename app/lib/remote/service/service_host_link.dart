@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dsh_client/dsh_client.dart';
 
+import '../../state/service_line_route.dart';
 import '../link_status.dart';
 import '../relay/network_route.dart';
 import '../ssh/ssh_host_config.dart';
@@ -92,40 +94,80 @@ class ServiceHostLink implements HostLink {
     }
     final DshCookie? cookie = _decodeCookie(secrets.serviceCookie);
     final String? token = secrets.attachToken?.trim();
-    Object? lastError;
-
-    // Same Wi-Fi: try the local DSH Web first. Keep the public URL as the
-    // fallback, so a wrong/expired LAN address never blocks the service line.
     final lanUri = _parseLanUri(_config.serviceLanUrl);
-    if (lanUri != null && await resolveRemoteNetworkRoute() == RemoteNetworkRoute.local) {
-      try {
-        final client = await _connectLan(lanUri, uri, cookie: cookie, token: token);
-        _connected(client, lanUri, route: '局域网直连');
-        return client;
-      } catch (e) {
-        lastError = e;
-      }
-    }
-
-
-    // Outside the home Wi-Fi (or if LAN failed) try the IPv6 global address.
-    // It uses the same Host header as the public URL, which DSH Web trusts.
     final ipv6Uri = _parseLanUri(_config.serviceIpv6Url);
-    if (ipv6Uri != null) {
+    final candidates = <ServiceLineRouteMode, Uri>{
+      if (lanUri != null) ServiceLineRouteMode.lan: lanUri,
+      if (ipv6Uri != null) ServiceLineRouteMode.ipv6: ipv6Uri,
+      ServiceLineRouteMode.https: uri,
+    };
+    final mode = await readServiceLineRouteMode();
+    final List<ServiceLineRouteMode> order;
+    switch (mode) {
+      case ServiceLineRouteMode.auto:
+        final local = await resolveRemoteNetworkRoute() == RemoteNetworkRoute.local;
+        final ranked = <({ServiceLineRouteMode kind, int ms})>[];
+        for (final entry in candidates.entries) {
+          // The LAN address is only worth testing while this phone is on Wi-Fi.
+          if (entry.key == ServiceLineRouteMode.lan && !local) continue;
+          ranked.add((kind: entry.key, ms: await _probe(entry.value)));
+        }
+        ranked.sort((a, b) => a.ms.compareTo(b.ms));
+        order = [for (final r in ranked) r.kind];
+      case ServiceLineRouteMode.lan:
+      case ServiceLineRouteMode.ipv6:
+      case ServiceLineRouteMode.https:
+        order = [mode];
+    }
+
+    Object? lastError;
+    for (final kind in order) {
+      final target = candidates[kind];
+      if (target == null) continue;
       try {
-        final client = await _connectLan(ipv6Uri, uri, cookie: cookie, token: token);
-        _connected(client, ipv6Uri, route: 'IPv6 直连');
+        if (kind == ServiceLineRouteMode.https) {
+          final client = await _connectHttps(uri, cookie: cookie, token: token);
+          _connected(client, uri);
+          return client;
+        }
+        final client = await _connectLan(target, uri, cookie: cookie, token: token);
+        _connected(client, target, route: kind == ServiceLineRouteMode.lan ? '局域网直连' : 'IPv6 直连');
         return client;
       } catch (e) {
         lastError = e;
       }
     }
 
+    final error = HostLinkError(
+      HostLinkErrorKind.loginFailed,
+      mode == ServiceLineRouteMode.auto ? '服务商线路登录失败' : '所选线路不可用',
+      detail: lastError == null ? '这条线路没有可用地址' : '$lastError',
+      retryable: false,
+    );
+    _emit(HostLinkStatus(HostLinkPhase.failed, step: HostLinkStep.login, error: error));
+    throw error;
+  }
+
+  /// TCP round trip, used only by the automatic mode to order the candidates.
+  Future<int> _probe(Uri uri) async {
+    final sw = Stopwatch()..start();
+    Socket? socket;
+    try {
+      final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+      socket = await Socket.connect(uri.host, port, timeout: const Duration(milliseconds: 900));
+      return sw.elapsedMilliseconds;
+    } catch (_) {
+      return 1 << 30;
+    } finally {
+      socket?.destroy();
+    }
+  }
+
+  Future<DshClient> _connectHttps(Uri uri, {DshCookie? cookie, String? token}) async {
+    Object? lastError;
     if (cookie != null) {
       try {
-        final client = await DshClient.connect(baseUri: uri, cookie: cookie);
-        _connected(client, uri);
-        return client;
+        return await DshClient.connect(baseUri: uri, cookie: cookie);
       } catch (e) {
         lastError = e;
       }
@@ -141,20 +183,12 @@ class ServiceHostLink implements HostLink {
             // 登录本身成功；cookie 没存下来只意味着下次还要 token。
           }
         }
-        _connected(client, uri);
         return client;
       } catch (e) {
         lastError = e;
       }
     }
-    final error = HostLinkError(
-      HostLinkErrorKind.loginFailed,
-      '服务商线路登录失败',
-      detail: lastError == null ? '没有可用的登录 cookie 或 token' : '$lastError',
-      retryable: false,
-    );
-    _emit(HostLinkStatus(HostLinkPhase.failed, step: HostLinkStep.login, error: error));
-    throw error;
+    throw lastError ?? StateError('没有可用的登录 cookie 或 token');
   }
 
   void _connected(DshClient client, Uri uri, {String? route}) {

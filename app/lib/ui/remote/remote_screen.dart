@@ -14,6 +14,7 @@ import '../../state/connection_state.dart';
 import '../../state/device_hub_state.dart';
 import '../../state/computers_state.dart';
 import '../../state/hosts_state.dart';
+import '../../state/service_line_route.dart';
 import '../account/account_widgets.dart' show AccountAvatar;
 import '../common/app_dialog.dart';
 import '../common/ask_ai.dart';
@@ -32,6 +33,7 @@ import 'network_details_sheet.dart';
 import 'pairing_page.dart';
 import 'relay_credit.dart';
 import 'relay_login_sheet.dart';
+import 'service_line_route_page.dart';
 import 'ssh_host_form.dart';
 import 'session_backup_page.dart';
 
@@ -225,6 +227,17 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
               value: ref.watch(remoteCompactHistoryProvider),
               onChanged: (value) => unawaited(ref.read(remoteCompactHistoryProvider.notifier).set(value)),
             ),
+            if (serviceLines.isNotEmpty)
+              SettingsTile(
+                key: const ValueKey('service-line-route-tile'),
+                icon: AppIcons.settings,
+                tinted: false,
+                title: '线路选择',
+                subtitle:
+                    '${serviceLineRouteModeLabel(ref.watch(serviceLineRouteModeProvider).value ?? ServiceLineRouteMode.auto)} · '
+                    '${serviceLineRouteModeHint(ref.watch(serviceLineRouteModeProvider).value ?? ServiceLineRouteMode.auto)}',
+                onTap: () => push(const ServiceLineRoutePage()),
+              ),
           ],
         ),
         SettingsSection(
