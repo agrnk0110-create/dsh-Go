@@ -145,7 +145,7 @@ class ServiceHostLink implements HostLink {
 
   void _connected(DshClient client, Uri uri, {required bool viaLan}) {
     _client = client;
-    _route = viaLan ? '局域网直连' : '服务商线路';
+    _route = viaLan ? '局域网直连' : _providerLabel(uri);
     _clients.add(client);
     _muxSub?.cancel();
     _muxSub = client.mux.states.listen(_onMuxState);
@@ -249,6 +249,15 @@ class ServiceHostLink implements HostLink {
       }
     }
     throw lastError ?? StateError('服务商线路没有可用的局域网凭据');
+  }
+
+  /// Name shown in the route badge for a service-line URL.
+  String _providerLabel(Uri uri) {
+    final host = uri.host.toLowerCase();
+    if (host.endsWith('takin.cc')) return 'ZeroNews';
+    if (host.endsWith('trycloudflare.com')) return 'Cloudflare';
+    if (host.endsWith('cfargotunnel.com')) return 'Cloudflare Tunnel';
+    return host;
   }
 
   DshCookie? _decodeCookie(String? raw) {

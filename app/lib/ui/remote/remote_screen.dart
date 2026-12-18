@@ -628,11 +628,7 @@ class _SshRow extends ConsumerWidget {
         icon: hostKindIcon(HostKind.ssh),
         tinted: false,
         title: config.name,
-        subtitle: isServiceLine
-            ? (config.serviceLanUrl != null && config.serviceLanUrl!.isNotEmpty
-                  ? '局域网优先 · ${Uri.tryParse(config.serviceLanUrl!)?.authority ?? config.host}'
-                  : '服务商线路 · ${config.host}')
-            : config.address,
+        subtitle: isServiceLine ? serviceLineProviderName(config.serviceUrl) : config.address,
         onTap: onTap,
         value: view == null ? null : _HostState(view),
         trailing: onEdit == null
