@@ -106,14 +106,13 @@ class ServiceHostLink implements HostLink {
     switch (mode) {
       case ServiceLineRouteMode.auto:
         final local = await resolveRemoteNetworkRoute() == RemoteNetworkRoute.local;
-        final ranked = <({ServiceLineRouteMode kind, int ms})>[];
-        for (final entry in candidates.entries) {
-          // The LAN address is only worth testing while this phone is on Wi-Fi.
-          if (entry.key == ServiceLineRouteMode.lan && !local) continue;
-          ranked.add((kind: entry.key, ms: await _probe(entry.value)));
-        }
-        ranked.sort((a, b) => a.ms.compareTo(b.ms));
-        order = [for (final r in ranked) r.kind];
+        // ZeroNews 是免费限流线路（单隧道 5 并发），不能因为握手快就压过局域网。
+        // 在 Wi-Fi 下按 LAN → IPv6 → ZeroNews 的顺序优先尝试。
+        order = <ServiceLineRouteMode>[
+          if (local && candidates.containsKey(ServiceLineRouteMode.lan)) ServiceLineRouteMode.lan,
+          if (candidates.containsKey(ServiceLineRouteMode.ipv6)) ServiceLineRouteMode.ipv6,
+          ServiceLineRouteMode.https,
+        ];
       case ServiceLineRouteMode.lan:
       case ServiceLineRouteMode.ipv6:
       case ServiceLineRouteMode.https:
@@ -146,21 +145,6 @@ class ServiceHostLink implements HostLink {
     );
     _emit(HostLinkStatus(HostLinkPhase.failed, step: HostLinkStep.login, error: error));
     throw error;
-  }
-
-  /// TCP round trip, used only by the automatic mode to order the candidates.
-  Future<int> _probe(Uri uri) async {
-    final sw = Stopwatch()..start();
-    Socket? socket;
-    try {
-      final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
-      socket = await Socket.connect(uri.host, port, timeout: const Duration(milliseconds: 900));
-      return sw.elapsedMilliseconds;
-    } catch (_) {
-      return 1 << 30;
-    } finally {
-      socket?.destroy();
-    }
   }
 
   Future<DshClient> _connectHttps(Uri uri, {DshCookie? cookie, String? token}) async {
