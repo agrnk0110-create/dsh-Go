@@ -47,6 +47,23 @@ void main() {
       expect(offer!.baseUri.toString(), 'http://127.0.0.1:53691');
     });
 
+    test('reads an optional same-Wi-Fi LAN address from the QR', () {
+      final offer = ServiceLineOffer.tryParse(
+        'dshgo://service?url=https%3A%2F%2Fabc.hn.takin.cc&token=tok-5&name=Mac&lan=http%3A%2F%2F192.168.3.160%3A53691%2F',
+      );
+      expect(offer, isNotNull);
+      expect(offer!.lanUri.toString(), 'http://192.168.3.160:53691');
+      expect(offer.baseUri.toString(), 'https://abc.hn.takin.cc');
+    });
+
+    test('ignores a malformed LAN address but keeps the public line', () {
+      final offer = ServiceLineOffer.tryParse(
+        'dshgo://service?url=https%3A%2F%2Fabc.hn.takin.cc&token=tok-6&lan=ftp%3A%2F%2F192.168.3.160',
+      );
+      expect(offer, isNotNull);
+      expect(offer!.lanUri, isNull);
+    });
+
     test('does not turn unrelated QR codes into service offers', () {
       expect(ServiceLineOffer.tryParse('https://example.com/'), isNull);
       expect(ServiceLineOffer.tryParse('dshgo://pair?code=abc'), isNull);

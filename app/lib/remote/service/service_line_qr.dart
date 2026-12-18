@@ -6,7 +6,7 @@
 ///   `dshgo://service?url=...&token=...&name=...`
 ///   `https://.../?token=...&name=...`
 class ServiceLineOffer {
-  const ServiceLineOffer({required this.baseUri, this.token, this.name});
+  const ServiceLineOffer({required this.baseUri, this.token, this.name, this.lanUri});
 
   /// The DSH Web base URL, without its temporary login token.
   final Uri baseUri;
@@ -17,17 +17,22 @@ class ServiceLineOffer {
 
   final String? name;
 
+  /// 同一 Wi-Fi 下的局域网入口（`http://192.168.x.x:53691`），没有就是 null。
+  final Uri? lanUri;
+
   static ServiceLineOffer? tryParse(String raw) {
     final text = raw.trim();
     if (text.isEmpty) return null;
     final uri = Uri.tryParse(text);
     if (uri == null) return null;
+    final lan = _lanBaseUri(uri.queryParameters['lan']);
 
     if (uri.scheme == 'dshgo' && uri.host == 'service') {
       final base = _baseUri(uri.queryParameters['url']);
       if (base == null) return null;
       return ServiceLineOffer(
         baseUri: base,
+        lanUri: lan,
         token: _text(uri.queryParameters['token']),
         name: _text(uri.queryParameters['name']),
       );
@@ -41,11 +46,7 @@ class ServiceLineOffer {
       if (token == null) return null;
       final base = _baseUri(uri.toString());
       if (base == null) return null;
-      return ServiceLineOffer(
-        baseUri: base,
-        token: token,
-        name: _text(uri.queryParameters['name']),
-      );
+      return ServiceLineOffer(baseUri: base, lanUri: lan, token: token, name: _text(uri.queryParameters['name']));
     }
     return null;
   }
@@ -65,20 +66,19 @@ class ServiceLineOffer {
   }
 
   /// HTTP(S) base with no token, fragment or trailing slash.
-  static Uri? _baseUri(String? raw) {
+  static Uri? _lanBaseUri(String? raw) => _baseUri(raw, allowPrivateHttp: true);
+
+  static Uri? _baseUri(String? raw, {bool allowPrivateHttp = false}) {
     final text = raw?.trim();
     if (text == null || text.isEmpty) return null;
     final uri = Uri.tryParse(text);
-    if (uri == null || !_isWebUri(uri)) return null;
+    if (uri == null) return null;
+    final lan = allowPrivateHttp && uri.host.isNotEmpty && (uri.scheme == 'http' || uri.scheme == 'https');
+    if (!_isWebUri(uri) && !lan) return null;
     var path = uri.path;
     while (path.endsWith('/')) {
       path = path.substring(0, path.length - 1);
     }
-    return Uri(
-      scheme: uri.scheme,
-      host: uri.host,
-      port: uri.hasPort ? uri.port : null,
-      path: path,
-    );
+    return Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null, path: path);
   }
 }

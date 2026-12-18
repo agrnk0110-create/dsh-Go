@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dsh_client/dsh_client.dart';
 
 import '../link_status.dart';
+import '../relay/network_route.dart';
 import '../ssh/ssh_host_config.dart';
 
 /// 服务商线路：不走 SSH / WebRTC，直接经 HTTPS 连到 DSH Web 的 HTTP API
@@ -68,47 +69,42 @@ class ServiceHostLink implements HostLink {
   }
 
   Future<DshClient> _connect() async {
-    _emit(
-      const HostLinkStatus(
-        HostLinkPhase.connecting,
-        step: HostLinkStep.connect,
-      ),
-    );
+    _emit(const HostLinkStatus(HostLinkPhase.connecting, step: HostLinkStep.connect));
     final raw = _config.serviceUrl?.trim() ?? '';
     final parsed = Uri.tryParse(raw);
-    if (parsed == null ||
-        parsed.host.isEmpty ||
-        (parsed.scheme != 'https' && parsed.scheme != 'http')) {
-      final error = HostLinkError(
-        HostLinkErrorKind.unreachable,
-        '服务商线路地址无效',
-        detail: raw,
-        retryable: false,
-      );
+    if (parsed == null || parsed.host.isEmpty || (parsed.scheme != 'https' && parsed.scheme != 'http')) {
+      final error = HostLinkError(HostLinkErrorKind.unreachable, '服务商线路地址无效', detail: raw, retryable: false);
       _emit(HostLinkStatus(HostLinkPhase.failed, error: error));
       throw error;
     }
     // DshConnection.resolve 会保留 baseUri.path；末尾带 / 会变出 //api。
     var uri = parsed;
-    if (uri.path.endsWith('/'))
-      uri = uri.replace(path: uri.path.replaceFirst(RegExp(r'/+$'), ''));
+    if (uri.path.endsWith('/')) uri = uri.replace(path: uri.path.replaceFirst(RegExp(r'/+$'), ''));
 
     SshSecrets secrets;
     try {
       secrets = await _loadSecrets();
     } catch (e) {
-      final error = HostLinkError(
-        HostLinkErrorKind.other,
-        '读取线路凭据失败',
-        detail: '$e',
-        retryable: true,
-      );
+      final error = HostLinkError(HostLinkErrorKind.other, '读取线路凭据失败', detail: '$e', retryable: true);
       _emit(HostLinkStatus(HostLinkPhase.failed, error: error));
       throw error;
     }
     final DshCookie? cookie = _decodeCookie(secrets.serviceCookie);
     final String? token = secrets.attachToken?.trim();
     Object? lastError;
+
+    // Same Wi-Fi: try the local DSH Web first. Keep the public URL as the
+    // fallback, so a wrong/expired LAN address never blocks the service line.
+    final lanUri = _parseLanUri(_config.serviceLanUrl);
+    if (lanUri != null && await resolveRemoteNetworkRoute() == RemoteNetworkRoute.local) {
+      try {
+        final client = await _connectLan(lanUri, uri, cookie: cookie, token: token);
+        _connected(client, lanUri);
+        return client;
+      } catch (e) {
+        lastError = e;
+      }
+    }
 
     if (cookie != null) {
       try {
@@ -142,13 +138,7 @@ class ServiceHostLink implements HostLink {
       detail: lastError == null ? '没有可用的登录 cookie 或 token' : '$lastError',
       retryable: false,
     );
-    _emit(
-      HostLinkStatus(
-        HostLinkPhase.failed,
-        step: HostLinkStep.login,
-        error: error,
-      ),
-    );
+    _emit(HostLinkStatus(HostLinkPhase.failed, step: HostLinkStep.login, error: error));
     throw error;
   }
 
@@ -172,23 +162,12 @@ class ServiceHostLink implements HostLink {
     switch (state) {
       case DshConnectionState.connected:
         if (!_status.isConnected) {
-          _emit(
-            const HostLinkStatus(
-              HostLinkPhase.connected,
-              step: HostLinkStep.login,
-            ),
-          );
+          _emit(const HostLinkStatus(HostLinkPhase.connected, step: HostLinkStep.login));
         }
         break;
       case DshConnectionState.reconnecting:
         if (_status.phase != HostLinkPhase.reconnecting) {
-          _emit(
-            const HostLinkStatus(
-              HostLinkPhase.reconnecting,
-              attempt: 1,
-              step: HostLinkStep.login,
-            ),
-          );
+          _emit(const HostLinkStatus(HostLinkPhase.reconnecting, attempt: 1, step: HostLinkStep.login));
         }
         break;
       case DshConnectionState.unauthorized:
@@ -201,11 +180,7 @@ class ServiceHostLink implements HostLink {
           HostLinkStatus(
             HostLinkPhase.failed,
             step: HostLinkStep.login,
-            error: HostLinkError(
-              HostLinkErrorKind.loginFailed,
-              '服务商线路登录已失效，请重新扫描电脑上的二维码',
-              retryable: false,
-            ),
+            error: HostLinkError(HostLinkErrorKind.loginFailed, '服务商线路登录已失效，请重新扫描电脑上的二维码', retryable: false),
           ),
         );
         break;
@@ -219,11 +194,7 @@ class ServiceHostLink implements HostLink {
           const HostLinkStatus(
             HostLinkPhase.failed,
             step: HostLinkStep.login,
-            error: HostLinkError(
-              HostLinkErrorKind.unreachable,
-              '服务商线路已断开',
-              retryable: true,
-            ),
+            error: HostLinkError(HostLinkErrorKind.unreachable, '服务商线路已断开', retryable: true),
           ),
         );
         break;
@@ -233,12 +204,55 @@ class ServiceHostLink implements HostLink {
     }
   }
 
+  Uri? _parseLanUri(String? raw) {
+    final text = raw?.trim();
+    if (text == null || text.isEmpty) return null;
+    final uri = Uri.tryParse(text);
+    if (uri == null || uri.host.isEmpty || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return null;
+    }
+    var path = uri.path;
+    while (path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    return Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null, path: path);
+  }
+
+  /// The public connection's cookie is bound to its Host authority; send the
+  /// same Host header on the LAN socket so it stays accepted by DSH Web.
+  Future<DshClient> _connectLan(Uri lan, Uri publicUri, {DshCookie? cookie, String? token}) async {
+    final authority = publicUri.authority;
+    const ready = Duration(seconds: 4);
+    Object? lastError;
+    if (cookie != null) {
+      try {
+        return await DshClient.connect(baseUri: lan, cookie: cookie, hostHeader: authority, readyTimeout: ready);
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (token != null && token.isNotEmpty) {
+      try {
+        final client = await DshClient.connect(baseUri: lan, token: token, hostHeader: authority, readyTimeout: ready);
+        final minted = client.connection.cookie;
+        if (minted != null) {
+          try {
+            await _saveCookie(jsonEncode(minted.toJson()));
+          } catch (_) {}
+        }
+        return client;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? StateError('服务商线路没有可用的局域网凭据');
+  }
+
   DshCookie? _decodeCookie(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is Map)
-        return DshCookie.fromJson(decoded.cast<String, Object?>());
+      if (decoded is Map) return DshCookie.fromJson(decoded.cast<String, Object?>());
     } catch (_) {}
     return null;
   }
