@@ -1,0 +1,68 @@
+/// The QR the DSH desktop Remote plugin shows for a ZeroNews HTTPS service
+/// line. Scanning it should be enough: the phone never asks for the address or
+/// the one-time login token.
+///
+/// Accepted shapes (both keep the token out of any surrounding UI):
+///   `dshgo://service?url=...&token=...&name=...`
+///   `https://.../?token=...&name=...`
+class ServiceLineOffer {
+  const ServiceLineOffer({required this.baseUri, this.token, this.name});
+
+  /// The DSH Web base URL, without its temporary login token.
+  final Uri baseUri;
+
+  /// One-time DSH Web login token. Null when the phone may still have a
+  /// previously stored 30-day cookie.
+  final String? token;
+
+  final String? name;
+
+  static ServiceLineOffer? tryParse(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    final uri = Uri.tryParse(text);
+    if (uri == null) return null;
+
+    if (uri.scheme == 'dshgo' && uri.host == 'service') {
+      final base = _baseUri(uri.queryParameters['url']);
+      if (base == null) return null;
+      return ServiceLineOffer(
+        baseUri: base,
+        token: _text(uri.queryParameters['token']),
+        name: _text(uri.queryParameters['name']),
+      );
+    }
+
+    // A plain DSH Web URL with a token also works. It is specific enough (an
+    // https link carrying ?token=), and keeps clipboard/file QR generators
+    // simple for the host side.
+    if ((uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty) {
+      final token = _text(uri.queryParameters['token']);
+      if (token == null) return null;
+      final base = _baseUri(uri.toString());
+      if (base == null) return null;
+      return ServiceLineOffer(baseUri: base, token: token, name: _text(uri.queryParameters['name']));
+    }
+    return null;
+  }
+
+  static String? _text(String? value) {
+    final text = value?.trim();
+    return text == null || text.isEmpty ? null : text;
+  }
+
+  /// HTTP(S) base with no token, fragment or trailing slash.
+  static Uri? _baseUri(String? raw) {
+    final text = raw?.trim();
+    if (text == null || text.isEmpty) return null;
+    final uri = Uri.tryParse(text);
+    if (uri == null || uri.host.isEmpty || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return null;
+    }
+    var path = uri.path;
+    while (path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    return Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null, path: path);
+  }
+}

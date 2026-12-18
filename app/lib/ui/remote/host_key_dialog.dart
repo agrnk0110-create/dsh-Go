@@ -106,7 +106,7 @@ Future<bool> activateHost(BuildContext context, WidgetRef ref, HostRef host) asy
   if (host.kind == HostKind.ssh) {
     final config = ref.read(hostsProvider).sshById(host.id);
     if (config == null) return false;
-    if (config.hostKeyFingerprint == null) {
+    if (config.serviceUrl == null && config.hostKeyFingerprint == null) {
       final messenger = ScaffoldMessenger.maybeOf(context);
       final navigator = Navigator.of(context);
       showAppDialog<void>(context: context, barrierDismissible: false, builder: (_) => const _Fetching());
