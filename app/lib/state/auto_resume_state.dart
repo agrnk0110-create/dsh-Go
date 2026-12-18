@@ -20,7 +20,7 @@ final sessionAutoResumeProvider = StreamProvider.autoDispose<SessionAutoResumeVi
     await client.mux.states.firstWhere((state) => state == DshConnectionState.connected);
   }
   yield* client.watchSessionAutoResume();
-});
+}, retry: (_, _) => null);
 
 /// Whether [view] has anything worth a word in the drawer.
 bool autoResumeWorthShowing(SessionAutoResumeView? view) =>

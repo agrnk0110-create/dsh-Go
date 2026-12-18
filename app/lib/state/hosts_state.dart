@@ -19,6 +19,7 @@ import '../remote/ssh/ssh_host_config.dart';
 import '../remote/ssh/ssh_transport.dart';
 import 'sessions_state.dart';
 import 'read_list_epoch.dart';
+import '../runtime/runtime_state.dart' show localRuntimeProvider;
 
 export '../remote/link_status.dart'
     show
@@ -451,7 +452,14 @@ class ActiveHostController extends Notifier<HostRef> {
     if (host == state && host.name == state.name) return;
     final changed = host != state;
     state = host;
-    if (changed) ref.read(currentSessionProvider.notifier).select(null);
+    if (changed) {
+      ref.read(currentSessionProvider.notifier).select(null);
+      // The on-device engine is a second DSH on this phone. It is not needed
+      // while a remote host is active, so stop it when switching away.
+      if (!host.isLocal) {
+        unawaited(ref.read(localRuntimeProvider.notifier).stop());
+      }
+    }
     unawaited(
       SharedPreferences.getInstance()
           .then((prefs) => prefs.setString(prefsKey, host.encode()))
