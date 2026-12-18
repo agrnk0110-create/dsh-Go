@@ -14,10 +14,14 @@ RemoteNetworkRoute remoteNetworkRoute(List<ConnectivityResult> interfaces) {
 }
 
 /// Interface hints only; ICE validates actual reachability and the selected path.
-List<remote.RemoteTransportMode> transportsForRemoteRoute(RemoteNetworkRoute route) =>
-    route == RemoteNetworkRoute.remote
-    ? const [remote.RemoteTransportMode.p2p, remote.RemoteTransportMode.turn, remote.RemoteTransportMode.relay]
-    : remote.RemoteTransportMode.values;
+List<remote.RemoteTransportMode> transportsForRemoteRoute(RemoteNetworkRoute route) => switch (route) {
+  // On a local network, skip P2P, TURN and relay: use the LAN path only.
+  RemoteNetworkRoute.local => const [remote.RemoteTransportMode.lan],
+  // Outside a local network, skip P2P and TURN: go straight to the relay.
+  RemoteNetworkRoute.remote => const [remote.RemoteTransportMode.relay],
+  // Without an interface hint, keep every transport available.
+  RemoteNetworkRoute.unknown => remote.RemoteTransportMode.values,
+};
 
 Future<RemoteNetworkRoute> resolveRemoteNetworkRoute() async {
   try {
