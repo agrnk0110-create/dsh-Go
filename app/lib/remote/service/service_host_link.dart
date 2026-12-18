@@ -257,7 +257,7 @@ class ServiceHostLink implements HostLink {
   /// same Host header on the LAN socket so it stays accepted by DSH Web.
   Future<DshClient> _connectLan(Uri lan, Uri publicUri, {DshCookie? cookie, String? token}) async {
     final authority = publicUri.authority;
-    const ready = Duration(seconds: 4);
+    const ready = Duration(seconds: 12);
     Object? lastError;
     if (cookie != null) {
       try {
