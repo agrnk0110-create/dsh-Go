@@ -100,7 +100,21 @@ class ServiceHostLink implements HostLink {
     if (lanUri != null && await resolveRemoteNetworkRoute() == RemoteNetworkRoute.local) {
       try {
         final client = await _connectLan(lanUri, uri, cookie: cookie, token: token);
-        _connected(client, lanUri, viaLan: true);
+        _connected(client, lanUri, route: '局域网直连');
+        return client;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+
+
+    // Outside the home Wi-Fi (or if LAN failed) try the IPv6 global address.
+    // It uses the same Host header as the public URL, which DSH Web trusts.
+    final ipv6Uri = _parseLanUri(_config.serviceIpv6Url);
+    if (ipv6Uri != null) {
+      try {
+        final client = await _connectLan(ipv6Uri, uri, cookie: cookie, token: token);
+        _connected(client, ipv6Uri, route: 'IPv6 直连');
         return client;
       } catch (e) {
         lastError = e;
@@ -110,7 +124,7 @@ class ServiceHostLink implements HostLink {
     if (cookie != null) {
       try {
         final client = await DshClient.connect(baseUri: uri, cookie: cookie);
-        _connected(client, uri, viaLan: false);
+        _connected(client, uri);
         return client;
       } catch (e) {
         lastError = e;
@@ -127,7 +141,7 @@ class ServiceHostLink implements HostLink {
             // 登录本身成功；cookie 没存下来只意味着下次还要 token。
           }
         }
-        _connected(client, uri, viaLan: false);
+        _connected(client, uri);
         return client;
       } catch (e) {
         lastError = e;
@@ -143,9 +157,9 @@ class ServiceHostLink implements HostLink {
     throw error;
   }
 
-  void _connected(DshClient client, Uri uri, {required bool viaLan}) {
+  void _connected(DshClient client, Uri uri, {String? route}) {
     _client = client;
-    _route = viaLan ? '局域网直连' : _providerLabel(uri);
+    _route = route ?? _providerLabel(uri);
     _clients.add(client);
     _muxSub?.cancel();
     _muxSub = client.mux.states.listen(_onMuxState);

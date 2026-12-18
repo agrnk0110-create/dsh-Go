@@ -28,6 +28,7 @@ class SshHostConfig {
     this.hostKeyFingerprint,
     this.serviceUrl,
     this.serviceLanUrl,
+    this.serviceIpv6Url,
   });
 
   /// Stable id (`ssh-<hex>`); also the secret-store namespace.
@@ -67,6 +68,9 @@ class SshHostConfig {
   /// 同一 Wi-Fi 下的 DSH Web 局域网地址（http://192.168.x.x:port）。
   final String? serviceLanUrl;
 
+  /// 外网 IPv6 直连的 DSH Web 地址（http://[2409:...]:53692）。
+  final String? serviceIpv6Url;
+
   String get address => port == 22 ? '$user@$host' : '$user@$host:$port';
 
   bool get usesDefaultCommand => launchCommand.trim() == defaultDshLaunchCommand;
@@ -84,6 +88,7 @@ class SshHostConfig {
     launchCommand.trim(),
     serviceUrl?.trim(),
     serviceLanUrl?.trim(),
+    serviceIpv6Url?.trim(),
   ].join('\u0000');
 
   /// Changing where we connect forgets the pinned key: it belonged to the old
@@ -103,6 +108,7 @@ class SshHostConfig {
     String? Function()? hostKeyFingerprint,
     String? serviceUrl,
     String? serviceLanUrl,
+    String? serviceIpv6Url,
   }) {
     final moved = (host != null && host != this.host) || (port != null && port != this.port);
     return SshHostConfig(
@@ -121,6 +127,7 @@ class SshHostConfig {
       hostKeyFingerprint: hostKeyFingerprint != null ? hostKeyFingerprint() : (moved ? null : this.hostKeyFingerprint),
       serviceUrl: serviceUrl ?? this.serviceUrl,
       serviceLanUrl: serviceLanUrl ?? this.serviceLanUrl,
+      serviceIpv6Url: serviceIpv6Url ?? this.serviceIpv6Url,
     );
   }
 
@@ -140,6 +147,7 @@ class SshHostConfig {
     if (hostKeyFingerprint != null) 'hostKeyFingerprint': hostKeyFingerprint,
     if (serviceUrl != null) 'serviceUrl': serviceUrl,
     if (serviceLanUrl != null) 'serviceLanUrl': serviceLanUrl,
+    if (serviceIpv6Url != null) 'serviceIpv6Url': serviceIpv6Url,
   };
 
   static SshHostConfig? fromJson(Object? raw) {
@@ -155,6 +163,7 @@ class SshHostConfig {
     final remotePort = raw['remotePort'];
     final serviceUrl = raw['serviceUrl'];
     final serviceLanUrl = raw['serviceLanUrl'];
+    final serviceIpv6Url = raw['serviceIpv6Url'];
     if (raw['dshMode'] == 'attachOnly' && (remotePort is! int || remotePort < 1 || remotePort > 65535)) {
       return null;
     }
@@ -174,6 +183,7 @@ class SshHostConfig {
       hostKeyFingerprint: raw['hostKeyFingerprint'] as String?,
       serviceUrl: serviceUrl is String && serviceUrl.isNotEmpty ? serviceUrl : null,
       serviceLanUrl: serviceLanUrl is String && serviceLanUrl.isNotEmpty ? serviceLanUrl : null,
+      serviceIpv6Url: serviceIpv6Url is String && serviceIpv6Url.isNotEmpty ? serviceIpv6Url : null,
     );
   }
 
@@ -200,7 +210,8 @@ class SshHostConfig {
       other.hostKeyType == hostKeyType &&
       other.hostKeyFingerprint == hostKeyFingerprint &&
       other.serviceUrl == serviceUrl &&
-      other.serviceLanUrl == serviceLanUrl;
+      other.serviceLanUrl == serviceLanUrl &&
+      other.serviceIpv6Url == serviceIpv6Url;
 
   @override
   int get hashCode => Object.hash(
@@ -219,6 +230,7 @@ class SshHostConfig {
     hostKeyFingerprint,
     serviceUrl,
     serviceLanUrl,
+    serviceIpv6Url,
   );
 }
 

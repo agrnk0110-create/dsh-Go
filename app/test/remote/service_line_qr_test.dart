@@ -64,6 +64,14 @@ void main() {
       expect(offer!.lanUri, isNull);
     });
 
+    test('reads an optional IPv6 direct address from the QR', () {
+      final offer = ServiceLineOffer.tryParse(
+        'dshgo://service?url=https%3A%2F%2Fabc.hn.takin.cc&token=tok-6&ipv6=http%3A%2F%2F%5B2409%3A8a20%3A%3A1%5D%3A53692',
+      );
+      expect(offer, isNotNull);
+      expect(offer!.ipv6Uri.toString(), 'http://[2409:8a20::1]:53692');
+    });
+
     test('does not turn unrelated QR codes into service offers', () {
       expect(ServiceLineOffer.tryParse('https://example.com/'), isNull);
       expect(ServiceLineOffer.tryParse('dshgo://pair?code=abc'), isNull);
