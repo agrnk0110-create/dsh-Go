@@ -35,6 +35,7 @@ class ServiceHostLink implements HostLink {
   DshClient? _client;
   Future<DshClient>? _opening;
   bool _closed = false;
+  String? _route;
 
   SshHostConfig get config => _config;
 
@@ -99,7 +100,7 @@ class ServiceHostLink implements HostLink {
     if (lanUri != null && await resolveRemoteNetworkRoute() == RemoteNetworkRoute.local) {
       try {
         final client = await _connectLan(lanUri, uri, cookie: cookie, token: token);
-        _connected(client, lanUri);
+        _connected(client, lanUri, viaLan: true);
         return client;
       } catch (e) {
         lastError = e;
@@ -109,7 +110,7 @@ class ServiceHostLink implements HostLink {
     if (cookie != null) {
       try {
         final client = await DshClient.connect(baseUri: uri, cookie: cookie);
-        _connected(client, uri);
+        _connected(client, uri, viaLan: false);
         return client;
       } catch (e) {
         lastError = e;
@@ -126,7 +127,7 @@ class ServiceHostLink implements HostLink {
             // 登录本身成功；cookie 没存下来只意味着下次还要 token。
           }
         }
-        _connected(client, uri);
+        _connected(client, uri, viaLan: false);
         return client;
       } catch (e) {
         lastError = e;
@@ -142,8 +143,9 @@ class ServiceHostLink implements HostLink {
     throw error;
   }
 
-  void _connected(DshClient client, Uri uri) {
+  void _connected(DshClient client, Uri uri, {required bool viaLan}) {
     _client = client;
+    _route = viaLan ? '局域网直连' : '服务商线路';
     _clients.add(client);
     _muxSub?.cancel();
     _muxSub = client.mux.states.listen(_onMuxState);
@@ -153,6 +155,7 @@ class ServiceHostLink implements HostLink {
         step: HostLinkStep.login,
         completed: HostLinkStep.values.toSet(),
         detail: uri.host,
+        route: _route,
       ),
     );
   }
@@ -162,7 +165,7 @@ class ServiceHostLink implements HostLink {
     switch (state) {
       case DshConnectionState.connected:
         if (!_status.isConnected) {
-          _emit(const HostLinkStatus(HostLinkPhase.connected, step: HostLinkStep.login));
+          _emit(HostLinkStatus(HostLinkPhase.connected, step: HostLinkStep.login, route: _route));
         }
         break;
       case DshConnectionState.reconnecting:

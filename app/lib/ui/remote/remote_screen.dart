@@ -86,9 +86,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
     if (ref.read(activeHostProvider) == host) {
       // Tapping the active host after a failure: confirm trust if that was
       // the problem, then connect again.
-      final failed =
-          ref.read(hostLinkStatusProvider(host)).value?.phase ==
-          HostLinkPhase.failed;
+      final failed = ref.read(hostLinkStatusProvider(host)).value?.phase == HostLinkPhase.failed;
       if (!failed) {
         navigator.maybePop();
         return;
@@ -122,11 +120,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
       ?..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(
-            account.hostsFailed
-                ? l10n.remoteErrRefreshHosts
-                : l10n.remoteHostOfflineHint(host.name),
-          ),
+          content: Text(account.hostsFailed ? l10n.remoteErrRefreshHosts : l10n.remoteHostOfflineHint(host.name)),
         ),
       );
   }
@@ -134,13 +128,11 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
   /// A host added while this phone has nothing to run on (no runtime, first
   /// run) is the one to use: take it at once instead of a second tap.
   Future<void> _addSsh() async {
-    final saved = await Navigator.of(context).push<SshHostConfig>(
-      MaterialPageRoute(builder: (_) => const SshHostFormPage()),
-    );
+    final saved = await Navigator.of(context)
+        .push<SshHostConfig>(MaterialPageRoute(builder: (_) => const SshHostFormPage()));
     if (saved == null || !mounted) return;
     final nothingHere = ref.read(localRuntimeProvider).status.runtimeMissing;
-    if (nothingHere && ref.read(activeHostProvider).isLocal)
-      await _use(HostRef.ssh(saved.id));
+    if (nothingHere && ref.read(activeHostProvider).isLocal) await _use(HostRef.ssh(saved.id));
   }
 
   @override
@@ -149,18 +141,12 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
     final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
     final serviceLines = ssh.where((h) => h.serviceUrl != null).toList();
     final sshHosts = ssh.where((h) => h.serviceUrl == null).toList();
-    final readFailed = ref.watch(
-      hostsProvider.select((s) => s.readError != null),
-    );
+    final readFailed = ref.watch(hostsProvider.select((s) => s.readError != null));
     final active = ref.watch(activeHostProvider);
     final (signedIn, refreshing) = ref.watch(
-      relayAccountProvider.select(
-        (a) => (a.value?.signedIn ?? false, a.value?.refreshing ?? false),
-      ),
+      relayAccountProvider.select((a) => (a.value?.signedIn ?? false, a.value?.refreshing ?? false)),
     );
-    void push(Widget page) =>
-        Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => page));
+    void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
     return AppPage.list(
       title: l10n.commonRemoteHost,
       subtitle: Text(l10n.remoteHostsIntro),
@@ -169,22 +155,14 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
           GlassIconButton(
             icon: AppIcons.refresh,
             tooltip: l10n.remoteRefreshHosts,
-            onPressed: refreshing
-                ? null
-                : () => unawaited(
-                    ref.read(relayAccountProvider.notifier).refresh(),
-                  ),
+            onPressed: refreshing ? null : () => unawaited(ref.read(relayAccountProvider.notifier).refresh()),
           ),
         const AskAiButton(AskAiTopic.remote),
       ],
       children: [
         const _AccountCard(),
         _ActiveCard(active: active),
-        if (signedIn)
-          _RelayHostsSection(
-            onUse: (h) => unawaited(_use(h)),
-            onOffline: _useOffline,
-          ),
+        if (signedIn) _RelayHostsSection(onUse: (h) => unawaited(_use(h)), onOffline: _useOffline),
         const _ComputersSection(),
         if (serviceLines.isNotEmpty)
           SettingsSection(
@@ -237,9 +215,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
                 spot: Spots.remoteAutoConnect,
                 subtitle: l10n.remoteAutoConnectOnStartupHint,
                 value: ref.watch(remoteAutoConnectProvider),
-                onChanged: (value) => unawaited(
-                  ref.read(remoteAutoConnectProvider.notifier).set(value),
-                ),
+                onChanged: (value) => unawaited(ref.read(remoteAutoConnectProvider.notifier).set(value)),
               ),
             // Always here: settings search lands on it, signed in or not.
             SettingsSwitchTile(
@@ -247,9 +223,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
               spot: Spots.remoteCompactHistory,
               subtitle: l10n.remoteCompactHistoryHint,
               value: ref.watch(remoteCompactHistoryProvider),
-              onChanged: (value) => unawaited(
-                ref.read(remoteCompactHistoryProvider.notifier).set(value),
-              ),
+              onChanged: (value) => unawaited(ref.read(remoteCompactHistoryProvider.notifier).set(value)),
             ),
           ],
         ),
@@ -304,19 +278,9 @@ class _AccountCard extends ConsumerWidget {
         // The credit's link takes taps in the margin below it, so it carries it.
         margin: available ? RelayCredit.sectionMargin : kSettingsGroupMargin,
         footer: available
-            ? RelayCredit(
-                server: server.isEmpty || server == 'dsh.r2049.cn'
-                    ? null
-                    : server,
-              )
+            ? RelayCredit(server: server.isEmpty || server == 'dsh.r2049.cn' ? null : server)
             : Text(l10n.remoteUnavailable),
-        children: [
-          _LoginCard(
-            account: account,
-            available: available,
-            loading: async.isLoading && !async.hasValue,
-          ),
-        ],
+        children: [_LoginCard(account: account, available: available, loading: async.isLoading && !async.hasValue)],
       );
     }
     return OverviewCard(
@@ -331,16 +295,14 @@ class _AccountCard extends ConsumerWidget {
           'DSH Remote',
           if (user.provider case final p?) _providerName(p),
           // A self-hosted server is worth naming; the official one goes without.
-          if (account.server.isNotEmpty && account.server != 'dsh.r2049.cn')
-            account.server,
+          if (account.server.isNotEmpty && account.server != 'dsh.r2049.cn') account.server,
         ].join(' · '),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
       trailing: _EdgeTextButton(
         label: l10n.remoteSignOut,
-        onPressed: () =>
-            _confirmLogout(context, ref.read(relayAccountProvider.notifier)),
+        onPressed: () => _confirmLogout(context, ref.read(relayAccountProvider.notifier)),
       ),
     );
   }
@@ -353,10 +315,7 @@ class _AccountCard extends ConsumerWidget {
     _ => p,
   };
 
-  Future<void> _confirmLogout(
-    BuildContext context,
-    RelayAccountController notifier,
-  ) async {
+  Future<void> _confirmLogout(BuildContext context, RelayAccountController notifier) async {
     final l10n = context.l10n;
     final ok = await showAppDialog<bool>(
       context: context,
@@ -364,14 +323,8 @@ class _AccountCard extends ConsumerWidget {
         title: Text(l10n.remoteRelaySignOutTitle),
         content: Text(l10n.remoteRelaySignOutBody),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(l10n.remoteSignOut),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l10n.remoteSignOut)),
         ],
       ),
     );
@@ -390,43 +343,25 @@ class _ActiveCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     if (active.isLocal) return const SizedBox.shrink();
-    final status =
-        ref.watch(hostLinkStatusProvider(active)).value ?? HostLinkStatus.idle;
+    final status = ref.watch(hostLinkStatusProvider(active)).value ?? HostLinkStatus.idle;
     final view = HostStatusView.ofLink(status);
     final name = ref.watch(hostNameProvider(active)) ?? l10n.commonRemoteHost;
-    final ssh = active.kind == HostKind.ssh
-        ? ref.watch(hostsProvider).sshById(active.id)
-        : null;
-    final sshAddress = ssh == null || ssh.serviceUrl != null
-        ? null
-        : ssh.address;
+    final ssh = active.kind == HostKind.ssh ? ref.watch(hostsProvider).sshById(active.id) : null;
+    final sshAddress = ssh == null || ssh.serviceUrl != null ? null : ssh.address;
     final error = status.error;
     // Errors a retry can't fix go to the host's settings (SSH) or the trust
     // check (relay) instead.
-    final needsLogin =
-        active.kind == HostKind.relay &&
-        error?.kind == HostLinkErrorKind.notLoggedIn;
-    final needsSettings =
-        ssh != null &&
-        ssh.serviceUrl == null &&
-        error != null &&
-        !error.retryable;
+    final needsLogin = active.kind == HostKind.relay && error?.kind == HostLinkErrorKind.notLoggedIn;
+    final needsSettings = ssh != null && ssh.serviceUrl == null && error != null && !error.retryable;
     final needsTrust =
         active.kind == HostKind.relay &&
-        (error?.kind == HostLinkErrorKind.hostKeyMismatch ||
-            error?.kind == HostLinkErrorKind.hostKeyUnverified);
-    void reconnect() =>
-        ref.read(remoteConnectionProvider(active).notifier).retry();
+        (error?.kind == HostLinkErrorKind.hostKeyMismatch || error?.kind == HostLinkErrorKind.hostKeyUnverified);
+    void reconnect() => ref.read(remoteConnectionProvider(active).notifier).retry();
     final failed = status.phase == HostLinkPhase.failed && error != null;
     // No runtime on this phone: 本机 is nowhere to go back to.
-    final canGoLocal = ref.watch(
-      localRuntimeProvider.select((s) => !s.status.runtimeMissing),
-    );
+    final canGoLocal = ref.watch(localRuntimeProvider.select((s) => !s.status.runtimeMissing));
     return OverviewCard(
-      leading: OverviewGlyph(
-        hostKindIcon(active.kind),
-        tint: hostKindTint(active.kind),
-      ),
+      leading: OverviewGlyph(hostKindIcon(active.kind), tint: hostKindTint(active.kind)),
       title: Text(l10n.remoteActiveHost(name)),
       subtitle: InkWell(
         onTap: active.kind == HostKind.relay && status.isConnected
@@ -436,19 +371,10 @@ class _ActiveCard extends ConsumerWidget {
           children: [
             AnimatedStatusDot(tone: view.tone, size: 7),
             const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                _statusLine(status, view, sshAddress),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            Flexible(child: Text(_statusLine(status, view, sshAddress), maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (active.kind == HostKind.relay && status.isConnected) ...[
               const SizedBox(width: 6),
-              Tooltip(
-                message: l10n.remoteNetworkDetails,
-                child: const Icon(AppIcons.info, size: 16),
-              ),
+              Tooltip(message: l10n.remoteNetworkDetails, child: const Icon(AppIcons.info, size: 16)),
             ],
           ],
         ),
@@ -456,61 +382,42 @@ class _ActiveCard extends ConsumerWidget {
       trailing: canGoLocal
           ? _EdgeTextButton(
               label: l10n.remoteSwitchToPhone,
-              onPressed: () =>
-                  ref.read(activeHostProvider.notifier).select(HostRef.local),
+              onPressed: () => ref.read(activeHostProvider.notifier).select(HostRef.local),
             )
           : null,
       footer: failed
           ? Padding(
-              padding: const EdgeInsets.only(
-                left: OverviewCard.inset,
-                right: OverviewCard.inset - 12,
-              ),
+              padding: const EdgeInsets.only(left: OverviewCard.inset, right: OverviewCard.inset - 12),
               child: LinkErrorBox(
                 error: error,
                 action: needsLogin
                     ? (
                         l10n.remoteSignInAgain,
                         () async {
-                          if (ref
-                                  .read(relayAccountProvider)
-                                  .value
-                                  ?.user
-                                  ?.provider ==
-                              'password') {
+                          if (ref.read(relayAccountProvider).value?.user?.provider == 'password') {
                             final backend = ref.read(relayBackendProvider);
                             final signedIn = await showSelfHostedLogin(
                               context,
-                              initialServer:
-                                  ref.read(relayServerProvider) ??
-                                  defaultRelayServer,
+                              initialServer: ref.read(relayServerProvider) ?? defaultRelayServer,
                             );
                             if (signedIn == true &&
                                 context.mounted &&
                                 ref.read(activeHostProvider) == active &&
-                                identical(
-                                  backend,
-                                  ref.read(relayBackendProvider),
-                                )) {
+                                identical(backend, ref.read(relayBackendProvider))) {
                               reconnect();
                             }
                             return;
                           }
                           await ref.read(relayAccountProvider.notifier).login();
-                          if (context.mounted &&
-                              (ref.read(relayAccountProvider).value?.signedIn ??
-                                  false))
-                            reconnect();
+                          if (context.mounted && (ref.read(relayAccountProvider).value?.signedIn ?? false)) reconnect();
                         },
                       )
                     : needsSettings
                     ? (
                         l10n.remoteHostSettings,
-                        () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => SshHostFormPage(existing: ssh),
-                          ),
-                        ),
+                        () =>
+                            Navigator.of(context)
+                                .push(MaterialPageRoute<void>(builder: (_) => SshHostFormPage(existing: ssh))),
                       )
                     : needsTrust
                     ? (
@@ -521,35 +428,22 @@ class _ActiveCard extends ConsumerWidget {
                           }
                         },
                       )
-                    : (
-                        active.kind == HostKind.relay
-                            ? l10n.remoteReconnect
-                            : l10n.commonRetry,
-                        reconnect,
-                      ),
+                    : (active.kind == HostKind.relay ? l10n.remoteReconnect : l10n.commonRetry, reconnect),
               ),
             )
           : null,
     );
   }
 
-  static String _statusLine(
-    HostLinkStatus status,
-    HostStatusView view,
-    String? address,
-  ) {
+  static String _statusLine(HostLinkStatus status, HostStatusView view, String? address) {
     if (status.phase == HostLinkPhase.reconnecting) {
       final why = status.error?.message;
-      return why == null
-          ? appL10n.remoteReconnectingEllipsis
-          : appL10n.remoteReconnectReason(why);
+      return why == null ? appL10n.remoteReconnectingEllipsis : appL10n.remoteReconnectReason(why);
     }
     if (status.phase == HostLinkPhase.connected) {
       if (address != null) return appL10n.remoteConnectedSsh(address);
       final path = status.network?.path ?? status.path;
-      return path == null
-          ? appL10n.remoteConnectedEncrypted
-          : appL10n.remoteConnectedVia(path.label);
+      return path == null ? appL10n.remoteConnectedEncrypted : appL10n.remoteConnectedVia(path.label);
     }
     return view.label;
   }
@@ -588,10 +482,7 @@ class _EdgeTextButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Transform.translate(
       // Row padding (12) + button padding (8) − nudge (4) = 16 to the label.
-      offset: const Offset(
-        SettingsMetrics.trailingPad + _pad - SettingsMetrics.inset,
-        0,
-      ),
+      offset: const Offset(SettingsMetrics.trailingPad + _pad - SettingsMetrics.inset, 0),
       child: TextButton(
         style: TextButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: _pad),
@@ -607,11 +498,7 @@ class _EdgeTextButton extends StatelessWidget {
 
 /// A trailing 20dp icon button whose glyph ends at the row's 16dp edge.
 class _EdgeIconButton extends StatelessWidget {
-  const _EdgeIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
+  const _EdgeIconButton({required this.icon, required this.tooltip, required this.onPressed});
 
   final Widget icon;
   final String tooltip;
@@ -621,10 +508,7 @@ class _EdgeIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     // Compact box 40, glyph 20: 10 of air; row padding 12 → nudge 6.
     return Transform.translate(
-      offset: const Offset(
-        SettingsMetrics.trailingPad + 10 - SettingsMetrics.inset,
-        0,
-      ),
+      offset: const Offset(SettingsMetrics.trailingPad + 10 - SettingsMetrics.inset, 0),
       child: IconButton(
         tooltip: tooltip,
         visualDensity: VisualDensity.compact,
@@ -662,16 +546,13 @@ class _ComputersSection extends ConsumerWidget {
                 subtitle: computer.addresses.firstOrNull,
                 onTap: () async {
                   final navigator = Navigator.of(context);
-                  if (await activateHost(context, ref, host) &&
-                      navigator.mounted)
-                    unawaited(navigator.maybePop());
+                  if (await activateHost(context, ref, host) && navigator.mounted) unawaited(navigator.maybePop());
                 },
                 value: view == null ? null : _HostState(view),
                 trailing: _EdgeIconButton(
                   icon: const Icon(AppIcons.configure, size: 20),
                   tooltip: l10n.commonEdit,
-                  onPressed: () =>
-                      unawaited(_editComputer(context, ref, computer)),
+                  onPressed: () => unawaited(_editComputer(context, ref, computer)),
                 ),
               );
             },
@@ -681,9 +562,7 @@ class _ComputersSection extends ConsumerWidget {
           tinted: false,
           spot: Spots.pairComputer,
           title: l10n.computerPairEntry,
-          onTap: () =>
-              Navigator.of(context)
-                  .push(RemotePairingPage.route(computers: true)),
+          onTap: () => Navigator.of(context).push(RemotePairingPage.route(computers: true)),
         ),
       ],
     );
@@ -691,11 +570,7 @@ class _ComputersSection extends ConsumerWidget {
 }
 
 /// Renames a paired computer, or removes it.
-Future<void> _editComputer(
-  BuildContext context,
-  WidgetRef ref,
-  PairedComputer computer,
-) async {
+Future<void> _editComputer(BuildContext context, WidgetRef ref, PairedComputer computer) async {
   final l10n = context.l10n;
   final name = TextEditingController(text: computer.name);
   final result = await showAppDialog<String>(
@@ -707,18 +582,9 @@ Future<void> _editComputer(
         decoration: InputDecoration(labelText: l10n.computerRename),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialog, 'remove'),
-          child: Text(l10n.computerRemove),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(dialog),
-          child: Text(l10n.commonCancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialog, 'save'),
-          child: Text(l10n.commonSave),
-        ),
+        TextButton(onPressed: () => Navigator.pop(dialog, 'remove'), child: Text(l10n.computerRemove)),
+        TextButton(onPressed: () => Navigator.pop(dialog), child: Text(l10n.commonCancel)),
+        FilledButton(onPressed: () => Navigator.pop(dialog, 'save'), child: Text(l10n.commonSave)),
       ],
     ),
   );
@@ -732,14 +598,8 @@ Future<void> _editComputer(
         title: Text(l10n.computerRemoveTitle(computer.name)),
         content: Text(l10n.computerRemoveBody),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(l10n.computerRemove),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l10n.computerRemove)),
         ],
       ),
     );
@@ -749,12 +609,7 @@ Future<void> _editComputer(
 }
 
 class _SshRow extends ConsumerWidget {
-  const _SshRow({
-    required this.config,
-    required this.active,
-    required this.onTap,
-    this.onEdit,
-  });
+  const _SshRow({required this.config, required this.active, required this.onTap, this.onEdit});
 
   final SshHostConfig config;
   final bool active;
@@ -773,7 +628,11 @@ class _SshRow extends ConsumerWidget {
         icon: hostKindIcon(HostKind.ssh),
         tinted: false,
         title: config.name,
-        subtitle: isServiceLine ? '服务商线路 · ${config.host}' : config.address,
+        subtitle: isServiceLine
+            ? (config.serviceLanUrl != null && config.serviceLanUrl!.isNotEmpty
+                  ? '局域网优先 · ${Uri.tryParse(config.serviceLanUrl!)?.authority ?? config.host}'
+                  : '服务商线路 · ${config.host}')
+            : config.address,
         onTap: onTap,
         value: view == null ? null : _HostState(view),
         trailing: onEdit == null
@@ -800,17 +659,13 @@ class _RelayHostsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final account =
-        ref.watch(relayAccountProvider).value ?? const RelayAccountState();
+    final account = ref.watch(relayAccountProvider).value ?? const RelayAccountState();
     final active = ref.watch(activeHostProvider);
     final notifier = ref.read(relayAccountProvider.notifier);
     return SettingsSection(
       title: 'DSH Remote',
       footer: account.hostsFailed && account.hosts.isNotEmpty
-          ? Text(
-              l10n.remoteErrRefreshHosts,
-              style: TextStyle(color: DshColors.of(context).danger),
-            )
+          ? Text(l10n.remoteErrRefreshHosts, style: TextStyle(color: DshColors.of(context).danger))
           : account.hosts.length > 1
           ? Text(l10n.remoteSwitchWarning)
           : null,
@@ -851,20 +706,15 @@ class _RelayHostsSection extends ConsumerWidget {
 }
 
 /// GitHub first (the usual way in), then the Server's own order.
-List<RelayAuthProvider> _orderedProviders(List<RelayAuthProvider> providers) =>
-    [
-      for (final p in providers)
-        if (p.id == 'github') p,
-      for (final p in providers)
-        if (p.id != 'github') p,
-    ];
+List<RelayAuthProvider> _orderedProviders(List<RelayAuthProvider> providers) => [
+  for (final p in providers)
+    if (p.id == 'github') p,
+  for (final p in providers)
+    if (p.id != 'github') p,
+];
 
 class _LoginCard extends ConsumerWidget {
-  const _LoginCard({
-    required this.account,
-    required this.available,
-    required this.loading,
-  });
+  const _LoginCard({required this.account, required this.available, required this.loading});
 
   final RelayAccountState account;
   final bool available;
@@ -877,12 +727,7 @@ class _LoginCard extends ConsumerWidget {
     final colors = DshColors.of(context);
     final notifier = ref.read(relayAccountProvider.notifier);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        SettingsMetrics.inset,
-        12,
-        SettingsMetrics.inset,
-        12,
-      ),
+      padding: const EdgeInsets.fromLTRB(SettingsMetrics.inset, 12, SettingsMetrics.inset, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -894,16 +739,11 @@ class _LoginCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      l10n.remoteRelaySignInTitle,
-                      style: theme.textTheme.titleMedium,
-                    ),
+                    Text(l10n.remoteRelaySignInTitle, style: theme.textTheme.titleMedium),
                     const SizedBox(height: 1),
                     Text(
                       l10n.remoteRelaySignInHelp,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.textTertiary,
-                      ),
+                      style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
                     ),
                   ],
                 ),
@@ -911,12 +751,9 @@ class _LoginCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          if (!account.loggingIn &&
-              available &&
-              (ref.watch(relayPairingSupportProvider).value ?? false)) ...[
+          if (!account.loggingIn && available && (ref.watch(relayPairingSupportProvider).value ?? false)) ...[
             FilledButton.tonalIcon(
-              onPressed: () =>
-                  Navigator.of(context).push(RemotePairingPage.route()),
+              onPressed: () => Navigator.of(context).push(RemotePairingPage.route()),
               icon: const Icon(AppIcons.qrCode, size: 18),
               label: Text(l10n.remotePairEntry),
             ),
@@ -925,9 +762,7 @@ class _LoginCard extends ConsumerWidget {
               child: Text(
                 l10n.remotePairEntryHint,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.textTertiary,
-                ),
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
               ),
             ),
           ],
@@ -937,27 +772,15 @@ class _LoginCard extends ConsumerWidget {
             // No provider list (a Server too old to list them, or unreachable):
             // one generic browser sign-in.
             FilledButton.icon(
-              onPressed: available && !loading
-                  ? () => unawaited(notifier.login())
-                  : null,
+              onPressed: available && !loading ? () => unawaited(notifier.login()) : null,
               icon: const Icon(AppIcons.openExternal, size: 18),
-              label: Text(
-                available ? l10n.remoteBrowserSignIn : l10n.remoteComingSoon,
-              ),
+              label: Text(available ? l10n.remoteBrowserSignIn : l10n.remoteComingSoon),
             )
           else
-            ..._signInButtons(
-              context,
-              account,
-              notifier,
-              enabled: available && !loading,
-            ),
+            ..._signInButtons(context, account, notifier, enabled: available && !loading),
           if (account.error case final e?) ...[
             const SizedBox(height: 10),
-            Text(
-              e,
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.danger),
-            ),
+            Text(e, style: theme.textTheme.bodySmall?.copyWith(color: colors.danger)),
           ],
           if (available)
             Padding(
@@ -969,9 +792,7 @@ class _LoginCard extends ConsumerWidget {
                     minimumSize: const Size(0, 36),
                     textStyle: theme.textTheme.labelMedium,
                   ),
-                  onPressed: account.loggingIn
-                      ? null
-                      : () => showSelfHostedLogin(context),
+                  onPressed: account.loggingIn ? null : () => showSelfHostedLogin(context),
                   child: Text(l10n.remoteSelfHostedEmailSignIn),
                 ),
               ),
@@ -1030,17 +851,9 @@ class _Waiting extends StatelessWidget {
       children: [
         Row(
           children: [
-            const SizedBox.square(
-              dimension: 18,
-              child: CircularProgressIndicator(strokeWidth: 2.2),
-            ),
+            const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.2)),
             const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                l10n.remoteBrowserSignInPending,
-                style: theme.textTheme.bodyMedium,
-              ),
-            ),
+            Expanded(child: Text(l10n.remoteBrowserSignInPending, style: theme.textTheme.bodyMedium)),
             TextButton(onPressed: onCancel, child: Text(l10n.commonCancel)),
           ],
         ),
@@ -1048,12 +861,8 @@ class _Waiting extends StatelessWidget {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              style: TextButton.styleFrom(
-                foregroundColor: colors.textTertiary,
-                padding: EdgeInsets.zero,
-              ),
-              onPressed: () =>
-                  Clipboard.setData(ClipboardData(text: u.toString())),
+              style: TextButton.styleFrom(foregroundColor: colors.textTertiary, padding: EdgeInsets.zero),
+              onPressed: () => Clipboard.setData(ClipboardData(text: u.toString())),
               icon: const Icon(AppIcons.copy, size: 15),
               label: Text(l10n.remoteCopySignInLink),
             ),
@@ -1064,11 +873,7 @@ class _Waiting extends StatelessWidget {
 }
 
 class _RelayRow extends ConsumerWidget {
-  const _RelayRow({
-    required this.host,
-    required this.active,
-    required this.onTap,
-  });
+  const _RelayRow({required this.host, required this.active, required this.onTap});
 
   final RelayHost host;
   final bool active;
@@ -1078,12 +883,8 @@ class _RelayRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final hostRef = HostRef.relay(host.id, name: host.name);
-    final status = active
-        ? ref.watch(hostLinkStatusProvider(hostRef)).value
-        : null;
-    final view = status == null
-        ? HostStatusView.ofRelayHost(host)
-        : HostStatusView.ofLink(status);
+    final status = active ? ref.watch(hostLinkStatusProvider(hostRef)).value : null;
+    final view = status == null ? HostStatusView.ofRelayHost(host) : HostStatusView.ofLink(status);
     return Semantics(
       key: ValueKey('remote-row-${host.id}'),
       selected: active,
@@ -1103,17 +904,12 @@ class _RelayRow extends ConsumerWidget {
                     key: ValueKey('remote-network-${host.id}'),
                     onPressed: () => showRemoteNetworkDetails(context, hostRef),
                     icon: const Icon(AppIcons.info, size: 16),
-                    label: Text(
-                      (status!.network?.path ?? status.path)?.label ??
-                          context.l10n.remoteNetworkDetails,
-                    ),
+                    label: Text((status!.network?.path ?? status.path)?.label ?? context.l10n.remoteNetworkDetails),
                   ),
                 )
               : _HostState(view),
         ),
-        trailing: active
-            ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
-            : const SizedBox(width: 20),
+        trailing: active ? Icon(AppIcons.selected, size: 20, color: scheme.primary) : const SizedBox(width: 20),
         chevron: false,
       ),
     );

@@ -129,21 +129,42 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
-      final config = SshHostConfig(
-        id: SshHostConfig.newId(),
-        name: name,
-        host: offer.baseUri.host,
-        user: 'web',
-        serviceUrl: offer.baseUri.toString(),
-        serviceLanUrl: offer.lanUri?.toString(),
-        dshMode: SshDshMode.attachOnly,
-      );
+      // Re-scanning the same computer refreshes that host instead of adding a
+      // second "Mac 的 DSH" row; duplicate records from older builds are
+      // folded into the first one too.
+      final known = ref
+          .read(hostsProvider)
+          .ssh
+          .where((h) => h.serviceUrl != null && h.host == offer.baseUri.host)
+          .toList();
+      final SshHostConfig config;
+      if (known.isNotEmpty) {
+        final old = known.first;
+        config = old.copyWith(
+          name: name,
+          serviceUrl: offer.baseUri.toString(),
+          serviceLanUrl: offer.lanUri?.toString() ?? old.serviceLanUrl,
+        );
+      } else {
+        config = SshHostConfig(
+          id: SshHostConfig.newId(),
+          name: name,
+          host: offer.baseUri.host,
+          user: 'web',
+          serviceUrl: offer.baseUri.toString(),
+          serviceLanUrl: offer.lanUri?.toString(),
+          dshMode: SshDshMode.attachOnly,
+        );
+      }
       final saved = await ref
           .read(hostsProvider.notifier)
           .saveSsh(config, secrets: SshSecrets(attachToken: offer.token));
       if (!saved) {
         messenger?.showSnackBar(const SnackBar(content: Text('无法保存这条线路')));
         return;
+      }
+      for (final duplicate in known.skip(1)) {
+        await ref.read(hostsProvider.notifier).removeSsh(duplicate.id);
       }
       if (!mounted) return;
       final ok = await activateHost(context, ref, HostRef.ssh(config.id));

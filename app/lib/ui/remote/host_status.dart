@@ -22,7 +22,10 @@ class HostStatusView {
       StatusTone.busy,
       status.step == null ? appL10n.remoteConnecting : '${status.step!.label}…',
     ),
-    HostLinkPhase.connected => HostStatusView(StatusTone.ok, appL10n.remoteConnected),
+    HostLinkPhase.connected => HostStatusView(
+      StatusTone.ok,
+      status.route == null ? appL10n.remoteConnected : '${appL10n.remoteConnected} · ${status.route}',
+    ),
     HostLinkPhase.reconnecting => HostStatusView(StatusTone.warn, appL10n.remoteReconnecting),
     HostLinkPhase.failed => HostStatusView(StatusTone.error, appL10n.commonConnectionFailed),
   };
