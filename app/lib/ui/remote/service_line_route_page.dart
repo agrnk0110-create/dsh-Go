@@ -98,6 +98,7 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
       _probe(_parseUri(host.serviceLanUrl), hostHeader: authority),
       _probe(_parseUri(host.serviceIpv6Url), hostHeader: authority),
       _probe(publicUri),
+      _probe(_parseUri(host.serviceZeroNewsUrl)),
     ]);
     if (!mounted) return;
     setState(() {
@@ -106,6 +107,7 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
         ServiceLineRouteMode.lan: results[0],
         ServiceLineRouteMode.ipv6: results[1],
         ServiceLineRouteMode.https: results[2],
+        ServiceLineRouteMode.zeroNews: results[3],
       };
     });
   }

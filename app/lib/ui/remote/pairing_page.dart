@@ -145,6 +145,7 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
           serviceUrl: offer.baseUri.toString(),
           serviceLanUrl: offer.lanUri?.toString() ?? old.serviceLanUrl,
           serviceIpv6Url: offer.ipv6Uri?.toString() ?? old.serviceIpv6Url,
+          serviceZeroNewsUrl: offer.zeroNewsUri?.toString() ?? old.serviceZeroNewsUrl,
         );
       } else {
         config = SshHostConfig(
@@ -155,6 +156,7 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
           serviceUrl: offer.baseUri.toString(),
           serviceLanUrl: offer.lanUri?.toString(),
           serviceIpv6Url: offer.ipv6Uri?.toString(),
+          serviceZeroNewsUrl: offer.zeroNewsUri?.toString(),
           dshMode: SshDshMode.attachOnly,
         );
       }

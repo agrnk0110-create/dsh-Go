@@ -6,7 +6,7 @@
 ///   `dshgo://service?url=...&token=...&name=...`
 ///   `https://.../?token=...&name=...`
 class ServiceLineOffer {
-  const ServiceLineOffer({required this.baseUri, this.token, this.name, this.lanUri, this.ipv6Uri});
+  const ServiceLineOffer({required this.baseUri, this.token, this.name, this.lanUri, this.ipv6Uri, this.zeroNewsUri});
 
   /// The DSH Web base URL, without its temporary login token.
   final Uri baseUri;
@@ -23,13 +23,17 @@ class ServiceLineOffer {
   /// 外网 IPv6 直连入口（`http://[2409:...]:53692`），没有就是 null。
   final Uri? ipv6Uri;
 
+  /// ZeroNews 备用 HTTPS 入口（`https://xxx.hn.takin.cc`），没有就是 null。
+  final Uri? zeroNewsUri;
+
   static ServiceLineOffer? tryParse(String raw) {
     final text = raw.trim();
     if (text.isEmpty) return null;
     final uri = Uri.tryParse(text);
     if (uri == null) return null;
     final lan = _lanBaseUri(uri.queryParameters['lan']);
-final ipv6 = _lanBaseUri(uri.queryParameters['ipv6']);
+    final ipv6 = _lanBaseUri(uri.queryParameters['ipv6']);
+    final zero = _lanBaseUri(uri.queryParameters['zero']);
 
     if (uri.scheme == 'dshgo' && uri.host == 'service') {
       final base = _baseUri(uri.queryParameters['url']);
@@ -38,6 +42,7 @@ final ipv6 = _lanBaseUri(uri.queryParameters['ipv6']);
         baseUri: base,
         lanUri: lan,
         ipv6Uri: ipv6,
+        zeroNewsUri: zero,
         token: _text(uri.queryParameters['token']),
         name: _text(uri.queryParameters['name']),
       );
@@ -51,8 +56,14 @@ final ipv6 = _lanBaseUri(uri.queryParameters['ipv6']);
       if (token == null) return null;
       final base = _baseUri(uri.toString());
       if (base == null) return null;
-      return ServiceLineOffer(baseUri: base, lanUri: lan,
-        ipv6Uri: ipv6, token: token, name: _text(uri.queryParameters['name']));
+      return ServiceLineOffer(
+        baseUri: base,
+        lanUri: lan,
+        ipv6Uri: ipv6,
+        zeroNewsUri: zero,
+        token: token,
+        name: _text(uri.queryParameters['name']),
+      );
     }
     return null;
   }

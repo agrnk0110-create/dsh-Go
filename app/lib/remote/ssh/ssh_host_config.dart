@@ -29,6 +29,7 @@ class SshHostConfig {
     this.serviceUrl,
     this.serviceLanUrl,
     this.serviceIpv6Url,
+    this.serviceZeroNewsUrl,
   });
 
   /// Stable id (`ssh-<hex>`); also the secret-store namespace.
@@ -71,6 +72,9 @@ class SshHostConfig {
   /// 外网 IPv6 直连的 DSH Web 地址（http://[2409:...]:53692）。
   final String? serviceIpv6Url;
 
+  /// ZeroNews 备用 HTTPS 地址（https://xxx.hn.takin.cc）。
+  final String? serviceZeroNewsUrl;
+
   String get address => port == 22 ? '$user@$host' : '$user@$host:$port';
 
   bool get usesDefaultCommand => launchCommand.trim() == defaultDshLaunchCommand;
@@ -89,6 +93,7 @@ class SshHostConfig {
     serviceUrl?.trim(),
     serviceLanUrl?.trim(),
     serviceIpv6Url?.trim(),
+    serviceZeroNewsUrl?.trim(),
   ].join('\u0000');
 
   /// Changing where we connect forgets the pinned key: it belonged to the old
@@ -109,6 +114,7 @@ class SshHostConfig {
     String? serviceUrl,
     String? serviceLanUrl,
     String? serviceIpv6Url,
+    String? serviceZeroNewsUrl,
   }) {
     final moved = (host != null && host != this.host) || (port != null && port != this.port);
     return SshHostConfig(
@@ -128,6 +134,7 @@ class SshHostConfig {
       serviceUrl: serviceUrl ?? this.serviceUrl,
       serviceLanUrl: serviceLanUrl ?? this.serviceLanUrl,
       serviceIpv6Url: serviceIpv6Url ?? this.serviceIpv6Url,
+      serviceZeroNewsUrl: serviceZeroNewsUrl ?? this.serviceZeroNewsUrl,
     );
   }
 
@@ -148,6 +155,7 @@ class SshHostConfig {
     if (serviceUrl != null) 'serviceUrl': serviceUrl,
     if (serviceLanUrl != null) 'serviceLanUrl': serviceLanUrl,
     if (serviceIpv6Url != null) 'serviceIpv6Url': serviceIpv6Url,
+    if (serviceZeroNewsUrl != null) 'serviceZeroNewsUrl': serviceZeroNewsUrl,
   };
 
   static SshHostConfig? fromJson(Object? raw) {
@@ -164,6 +172,7 @@ class SshHostConfig {
     final serviceUrl = raw['serviceUrl'];
     final serviceLanUrl = raw['serviceLanUrl'];
     final serviceIpv6Url = raw['serviceIpv6Url'];
+    final serviceZeroNewsUrl = raw['serviceZeroNewsUrl'];
     if (raw['dshMode'] == 'attachOnly' && (remotePort is! int || remotePort < 1 || remotePort > 65535)) {
       return null;
     }
@@ -184,6 +193,7 @@ class SshHostConfig {
       serviceUrl: serviceUrl is String && serviceUrl.isNotEmpty ? serviceUrl : null,
       serviceLanUrl: serviceLanUrl is String && serviceLanUrl.isNotEmpty ? serviceLanUrl : null,
       serviceIpv6Url: serviceIpv6Url is String && serviceIpv6Url.isNotEmpty ? serviceIpv6Url : null,
+      serviceZeroNewsUrl: serviceZeroNewsUrl is String && serviceZeroNewsUrl.isNotEmpty ? serviceZeroNewsUrl : null,
     );
   }
 
@@ -211,7 +221,8 @@ class SshHostConfig {
       other.hostKeyFingerprint == hostKeyFingerprint &&
       other.serviceUrl == serviceUrl &&
       other.serviceLanUrl == serviceLanUrl &&
-      other.serviceIpv6Url == serviceIpv6Url;
+      other.serviceIpv6Url == serviceIpv6Url &&
+      other.serviceZeroNewsUrl == serviceZeroNewsUrl;
 
   @override
   int get hashCode => Object.hash(
@@ -231,6 +242,7 @@ class SshHostConfig {
     serviceUrl,
     serviceLanUrl,
     serviceIpv6Url,
+    serviceZeroNewsUrl,
   );
 }
 

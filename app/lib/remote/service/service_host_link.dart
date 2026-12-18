@@ -98,9 +98,11 @@ class ServiceHostLink implements HostLink {
     final String? token = secrets.attachToken?.trim();
     final lanUri = _parseLanUri(_config.serviceLanUrl);
     final ipv6Uri = _parseLanUri(_config.serviceIpv6Url);
+    final zeroNewsUri = _parseLanUri(_config.serviceZeroNewsUrl);
     final candidates = <ServiceLineRouteMode, Uri>{
       if (lanUri != null) ServiceLineRouteMode.lan: lanUri,
       if (ipv6Uri != null) ServiceLineRouteMode.ipv6: ipv6Uri,
+      if (zeroNewsUri != null) ServiceLineRouteMode.zeroNews: zeroNewsUri,
       ServiceLineRouteMode.https: uri,
     };
     final mode = await readServiceLineRouteMode();
@@ -114,10 +116,12 @@ class ServiceHostLink implements HostLink {
           if (local && candidates.containsKey(ServiceLineRouteMode.lan)) ServiceLineRouteMode.lan,
           if (candidates.containsKey(ServiceLineRouteMode.ipv6)) ServiceLineRouteMode.ipv6,
           ServiceLineRouteMode.https,
+          if (candidates.containsKey(ServiceLineRouteMode.zeroNews)) ServiceLineRouteMode.zeroNews,
         ];
       case ServiceLineRouteMode.lan:
       case ServiceLineRouteMode.ipv6:
       case ServiceLineRouteMode.https:
+      case ServiceLineRouteMode.zeroNews:
         order = [mode];
     }
 
@@ -126,9 +130,9 @@ class ServiceHostLink implements HostLink {
       final target = candidates[kind];
       if (target == null) continue;
       try {
-        if (kind == ServiceLineRouteMode.https) {
-          final client = await _connectHttps(uri, cookie: cookie, token: token);
-          _connected(client, uri, kind: kind);
+        if (kind == ServiceLineRouteMode.https || kind == ServiceLineRouteMode.zeroNews) {
+          final client = await _connectHttps(target, cookie: cookie, token: token);
+          _connected(client, target, kind: kind);
           return client;
         }
         final client = await _connectLan(target, uri, cookie: cookie, token: token);
