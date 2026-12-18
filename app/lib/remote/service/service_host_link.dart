@@ -38,6 +38,8 @@ class ServiceHostLink implements HostLink {
   Future<DshClient>? _opening;
   bool _closed = false;
   String? _route;
+  ServiceLineRouteMode? _connectedMode;
+  Future<void>? _kickRun;
 
   SshHostConfig get config => _config;
 
@@ -126,11 +128,16 @@ class ServiceHostLink implements HostLink {
       try {
         if (kind == ServiceLineRouteMode.https) {
           final client = await _connectHttps(uri, cookie: cookie, token: token);
-          _connected(client, uri);
+          _connected(client, uri, kind: kind);
           return client;
         }
         final client = await _connectLan(target, uri, cookie: cookie, token: token);
-        _connected(client, target, route: kind == ServiceLineRouteMode.lan ? '局域网直连' : 'IPv6 直连');
+        _connected(
+          client,
+          target,
+          kind: kind,
+          route: kind == ServiceLineRouteMode.lan ? '局域网直连' : 'IPv6 直连',
+        );
         return client;
       } catch (e) {
         lastError = e;
@@ -175,8 +182,14 @@ class ServiceHostLink implements HostLink {
     throw lastError ?? StateError('没有可用的登录 cookie 或 token');
   }
 
-  void _connected(DshClient client, Uri uri, {String? route}) {
+  void _connected(
+    DshClient client,
+    Uri uri, {
+    String? route,
+    ServiceLineRouteMode? kind,
+  }) {
     _client = client;
+    _connectedMode = kind;
     _route = route ?? _providerLabel(uri);
     _clients.add(client);
     _muxSub?.cancel();
@@ -303,7 +316,48 @@ class ServiceHostLink implements HostLink {
 
   @override
   void kick() {
-    if (_status.phase == HostLinkPhase.failed) retry();
+    _kickRun ??= _kick().whenComplete(() => _kickRun = null);
+  }
+
+  /// A network change (Wi‑Fi ↔ 5G) or an app resume calls [kick]. In auto
+  /// mode the first choice depends on the current network, so if the live
+  /// route no longer matches what auto would pick, redial through it.
+  Future<void> _kick() async {
+    if (_closed) return;
+    if (_status.phase == HostLinkPhase.failed) {
+      retry();
+      return;
+    }
+    if (_status.phase != HostLinkPhase.connected) return;
+    if (await readServiceLineRouteMode() != ServiceLineRouteMode.auto) return;
+    if (_closed || _status.phase != HostLinkPhase.connected) return;
+    final local = await resolveRemoteNetworkRoute() == RemoteNetworkRoute.local;
+    final hasLan = _parseLanUri(_config.serviceLanUrl) != null;
+    final hasIpv6 = _parseLanUri(_config.serviceIpv6Url) != null;
+    final ServiceLineRouteMode expected;
+    if (local && hasLan) {
+      expected = ServiceLineRouteMode.lan;
+    } else if (hasIpv6) {
+      expected = ServiceLineRouteMode.ipv6;
+    } else {
+      expected = ServiceLineRouteMode.https;
+    }
+    if (expected == _connectedMode) return;
+    await _restart();
+  }
+
+  Future<void> _restart() async {
+    await _muxSub?.cancel();
+    _muxSub = null;
+    final old = _client;
+    _client = null;
+    if (old != null) {
+      try {
+        await old.close();
+      } catch (_) {}
+    }
+    if (_closed) return;
+    unawaited(open().then<void>((_) {}, onError: (_, __) {}));
   }
 
   @override

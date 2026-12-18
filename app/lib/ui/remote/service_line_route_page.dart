@@ -146,17 +146,18 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (mode != ServiceLineRouteMode.auto && results?[mode] != null)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Text(
-                          results[mode]!.text,
-                          style: TextStyle(
-                            color: results[mode]!.ok ? theme.colorScheme.primary : theme.colorScheme.error,
-                            fontWeight: FontWeight.w600,
+                    if (mode != ServiceLineRouteMode.auto)
+                      if (results?[mode] case final result?)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Text(
+                            result.text,
+                            style: TextStyle(
+                              color: result.ok ? theme.colorScheme.primary : theme.colorScheme.error,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
                     SizedBox.square(
                       dimension: 32,
                       child: Icon(current == mode ? AppIcons.radioOn : AppIcons.radioOff, size: 24),
