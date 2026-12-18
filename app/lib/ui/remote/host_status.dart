@@ -38,6 +38,7 @@ class HostStatusView {
 /// Provider nickname shown under a service-line host instead of its URL.
 String serviceLineProviderName(String? serviceUrl) {
   final host = Uri.tryParse(serviceUrl ?? '')?.host.toLowerCase() ?? '';
+  if (host.endsWith('ts.net')) return 'Tailscale Funnel';
   if (host.endsWith('takin.cc')) return 'ZeroNews';
   if (host.endsWith('trycloudflare.com')) return 'Cloudflare';
   if (host.endsWith('cfargotunnel.com')) return 'Cloudflare Tunnel';

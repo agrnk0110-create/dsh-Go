@@ -10,14 +10,14 @@ String serviceLineRouteModeLabel(ServiceLineRouteMode mode) => switch (mode) {
   ServiceLineRouteMode.auto => '自动',
   ServiceLineRouteMode.lan => '只走局域网',
   ServiceLineRouteMode.ipv6 => '只走 IPv6',
-  ServiceLineRouteMode.https => '只走 ZeroNews',
+  ServiceLineRouteMode.https => '只走 Tailscale 隧道',
 };
 
 String serviceLineRouteModeHint(ServiceLineRouteMode mode) => switch (mode) {
   ServiceLineRouteMode.auto => 'Wi‑Fi 优先局域网；5G 优先 IPv6，连不上自动换下一条',
   ServiceLineRouteMode.lan => '只在当前 Wi-Fi 下使用局域网地址',
   ServiceLineRouteMode.ipv6 => '只用 IPv6 直连（需要路由器放行）',
-  ServiceLineRouteMode.https => '只走 ZeroNews 等 HTTPS 线路',
+  ServiceLineRouteMode.https => '只走 Tailscale Funnel 等 HTTPS 线路',
 };
 
 Future<ServiceLineRouteMode> readServiceLineRouteMode() async {

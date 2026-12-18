@@ -123,16 +123,12 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
       subtitle: const Text('手动选择服务商线路的走法，或交给自动测速'),
       children: [
         SettingsSection(
-          footer: Text(
-            host == null
-                ? '还没有服务商线路主机。'
-                : '点上方「一键测试连通性」会把延迟标到下面每条线路上，不会切换当前线路。\n选好后会自动重连当前这台服务商主机。',
-          ),
+          footer: Text(host == null ? '还没有服务商线路主机。' : '点上方「一键测试连通性」会把延迟标到下面每条线路上，不会切换当前线路。\n选好后会自动重连当前这台服务商主机。'),
           children: [
             SettingsTile(
               key: const ValueKey('service-line-probe-button'),
               title: _testing ? '正在测试…' : '一键测试连通性',
-              subtitle: _testing ? '同时测局域网、IPv6 直连和 ZeroNews' : '同时测局域网、IPv6 直连和 ZeroNews',
+              subtitle: _testing ? '同时测局域网、IPv6 直连和 HTTPS 隧道' : '同时测局域网、IPv6 直连和 HTTPS 隧道',
               onTap: _testing || host == null ? null : () => _runProbe(host),
               trailing: _testing
                   ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))

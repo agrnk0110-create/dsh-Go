@@ -132,12 +132,7 @@ class ServiceHostLink implements HostLink {
           return client;
         }
         final client = await _connectLan(target, uri, cookie: cookie, token: token);
-        _connected(
-          client,
-          target,
-          kind: kind,
-          route: kind == ServiceLineRouteMode.lan ? '局域网直连' : 'IPv6 直连',
-        );
+        _connected(client, target, kind: kind, route: kind == ServiceLineRouteMode.lan ? '局域网直连' : 'IPv6 直连');
         return client;
       } catch (e) {
         lastError = e;
@@ -182,12 +177,7 @@ class ServiceHostLink implements HostLink {
     throw lastError ?? StateError('没有可用的登录 cookie 或 token');
   }
 
-  void _connected(
-    DshClient client,
-    Uri uri, {
-    String? route,
-    ServiceLineRouteMode? kind,
-  }) {
+  void _connected(DshClient client, Uri uri, {String? route, ServiceLineRouteMode? kind}) {
     _client = client;
     _connectedMode = kind;
     _route = route ?? _providerLabel(uri);
@@ -299,6 +289,7 @@ class ServiceHostLink implements HostLink {
   /// Name shown in the route badge for a service-line URL.
   String _providerLabel(Uri uri) {
     final host = uri.host.toLowerCase();
+    if (host.endsWith('ts.net')) return 'Tailscale 隧道';
     if (host.endsWith('takin.cc')) return 'ZeroNews';
     if (host.endsWith('trycloudflare.com')) return 'Cloudflare';
     if (host.endsWith('cfargotunnel.com')) return 'Cloudflare Tunnel';
