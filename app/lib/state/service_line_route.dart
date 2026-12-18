@@ -14,7 +14,7 @@ String serviceLineRouteModeLabel(ServiceLineRouteMode mode) => switch (mode) {
 };
 
 String serviceLineRouteModeHint(ServiceLineRouteMode mode) => switch (mode) {
-  ServiceLineRouteMode.auto => '实测可用线路的延迟，先用最快的，连不上自动换下一条',
+  ServiceLineRouteMode.auto => 'Wi‑Fi 优先局域网；5G 优先 IPv6，连不上自动换下一条',
   ServiceLineRouteMode.lan => '只在当前 Wi-Fi 下使用局域网地址',
   ServiceLineRouteMode.ipv6 => '只用 IPv6 直连（需要路由器放行）',
   ServiceLineRouteMode.https => '只走 ZeroNews 等 HTTPS 线路',

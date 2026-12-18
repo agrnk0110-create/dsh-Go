@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/service_line_route.dart';
 import '../settings/settings_widgets.dart';
@@ -146,7 +147,7 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
           ],
         ),
         SettingsSection(
-          footer: const Text('切换后回到主机列表，点一下这台主机重新连接即可生效。'),
+          footer: const Text('选好后会自动重连当前这台服务商主机。'),
           children: [
             for (final mode in ServiceLineRouteMode.values)
               SettingsTile(
@@ -159,6 +160,12 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
                 ),
                 onTap: () async {
                   await writeServiceLineRouteMode(mode);
+                  final active = ref.read(activeHostProvider);
+                  if (host != null && active.kind == HostKind.ssh && active.id == host.id) {
+                    // The link reads the mode only when it connects; drop the old
+                    // one so a fresh connection on the selected route is made.
+                    ref.invalidate(hostLinkProvider(active));
+                  }
                   ref.invalidate(serviceLineRouteModeProvider);
                 },
               ),
