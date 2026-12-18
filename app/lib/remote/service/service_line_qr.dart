@@ -36,12 +36,16 @@ class ServiceLineOffer {
     // A plain DSH Web URL with a token also works. It is specific enough (an
     // https link carrying ?token=), and keeps clipboard/file QR generators
     // simple for the host side.
-    if ((uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty) {
+    if (_isWebUri(uri)) {
       final token = _text(uri.queryParameters['token']);
       if (token == null) return null;
       final base = _baseUri(uri.toString());
       if (base == null) return null;
-      return ServiceLineOffer(baseUri: base, token: token, name: _text(uri.queryParameters['name']));
+      return ServiceLineOffer(
+        baseUri: base,
+        token: token,
+        name: _text(uri.queryParameters['name']),
+      );
     }
     return null;
   }
@@ -51,18 +55,30 @@ class ServiceLineOffer {
     return text == null || text.isEmpty ? null : text;
   }
 
+  static const Set<String> _loopbackHosts = {'localhost', '127.0.0.1', '::1'};
+
+  /// HTTPS everywhere; plain HTTP is only allowed for local debugging.
+  static bool _isWebUri(Uri uri) {
+    if (uri.host.isEmpty) return false;
+    if (uri.scheme == 'https') return true;
+    return uri.scheme == 'http' && _loopbackHosts.contains(uri.host);
+  }
+
   /// HTTP(S) base with no token, fragment or trailing slash.
   static Uri? _baseUri(String? raw) {
     final text = raw?.trim();
     if (text == null || text.isEmpty) return null;
     final uri = Uri.tryParse(text);
-    if (uri == null || uri.host.isEmpty || (uri.scheme != 'https' && uri.scheme != 'http')) {
-      return null;
-    }
+    if (uri == null || !_isWebUri(uri)) return null;
     var path = uri.path;
     while (path.endsWith('/')) {
       path = path.substring(0, path.length - 1);
     }
-    return Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null, path: path);
+    return Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: path,
+    );
   }
 }

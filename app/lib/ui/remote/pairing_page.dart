@@ -31,7 +31,10 @@ import 'host_key_dialog.dart' show activateHost;
 
 /// The live camera that reports the text of a QR code. Tests swap in a
 /// stand-in (there is no camera there).
-typedef PairingScannerBuilder = Widget Function(BuildContext context, ValueChanged<String> onCode);
+typedef PairingScannerBuilder = Widget Function(
+  BuildContext context,
+  ValueChanged<String> onCode,
+);
 
 final pairingScannerProvider = Provider<PairingScannerBuilder>((ref) {
   // HarmonyOS has no mobile_scanner: the system scan page reads the code there.
@@ -43,7 +46,9 @@ final pairingScannerProvider = Provider<PairingScannerBuilder>((ref) {
 
 /// Whether the current Remote Server pairs by scanning (the entry shows only
 /// then).
-final relayPairingSupportProvider = FutureProvider.autoDispose<bool>((ref) async {
+final relayPairingSupportProvider = FutureProvider.autoDispose<bool>((
+  ref,
+) async {
   final backend = ref.watch(relayBackendProvider);
   if (!backend.available || backend is! RelayPairingBackend) return false;
   return (backend as RelayPairingBackend).supportsPairing();
@@ -59,9 +64,11 @@ class RemotePairingPage extends ConsumerStatefulWidget {
   /// A `dshgo://pair` link that came by itself: shown for confirming at once.
   final String? link;
 
-  static Route<void> route({bool computers = false, String? link}) => MaterialPageRoute<void>(
-    builder: (_) => RemotePairingPage(computers: computers || link != null, link: link),
-  );
+  static Route<void> route({bool computers = false, String? link}) =>
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            RemotePairingPage(computers: computers || link != null, link: link),
+      );
 
   @override
   ConsumerState<RemotePairingPage> createState() => _RemotePairingPageState();
@@ -88,7 +95,10 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
     );
     if (widget.link case final link?) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(ref.read(remotePairingProvider.notifier).scannedComputer(link));
+        if (mounted)
+          unawaited(
+            ref.read(remotePairingProvider.notifier).scannedComputer(link),
+          );
       });
     }
   }
@@ -167,7 +177,11 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
         await ref.read(relayAccountProvider.future);
       } catch (_) {}
       if (!mounted) return;
-      ok = await activateHost(context, ref, HostRef.relay(host.id, name: host.name));
+      ok = await activateHost(
+        context,
+        ref,
+        HostRef.relay(host.id, name: host.name),
+      );
     } catch (_) {
       ok = false;
     } finally {
@@ -193,7 +207,10 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
     });
     final notifier = ref.read(remotePairingProvider.notifier);
     // A shown code stays even if the account state flickers. A computer's code needs no account.
-    final gated = !account.signedIn && flow.step.index < PairingStep.claiming.index && !widget.computers;
+    final gated =
+        !account.signedIn &&
+        flow.step.index < PairingStep.claiming.index &&
+        !widget.computers;
     final Widget body = gated
         ? const _DeepSeekGate()
         : _serviceAdding != null
@@ -201,34 +218,50 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
         : switch (flow.step) {
             PairingStep.scanning => _ScanStep(
               onCode: (text) {
-                if (!widget.computers) {
-                  final offer = ServiceLineOffer.tryParse(text);
-                  if (offer != null) {
-                    unawaited(_addServiceLine(offer));
-                    return;
-                  }
+                final offer = ServiceLineOffer.tryParse(text);
+                if (offer != null) {
+                  unawaited(_addServiceLine(offer));
+                  return;
                 }
-                widget.computers ? notifier.scannedComputer(text) : notifier.scanned(text);
+                widget.computers
+                    ? notifier.scannedComputer(text)
+                    : notifier.scanned(text);
               },
             ),
             PairingStep.resolving => _Busy(label: l10n.remotePairReading),
-            PairingStep.confirming => _ConfirmStep(offer: flow.offer!, computer: flow.link != null),
+            PairingStep.confirming => _ConfirmStep(
+              offer: flow.offer!,
+              computer: flow.link != null,
+            ),
             PairingStep.claiming => _Busy(label: l10n.remotePairClaiming),
             PairingStep.showingCode => _CodeStep(flow: flow),
             PairingStep.done when _switchFailed => _SwitchFailed(
               hostName: flow.computer?.name ?? flow.host?.name ?? '',
-              onRetry: () => unawaited(flow.computer != null ? _finishComputer(flow.computer!) : _finish(flow.host!)),
+              onRetry: () => unawaited(
+                flow.computer != null
+                    ? _finishComputer(flow.computer!)
+                    : _finish(flow.host!),
+              ),
             ),
-            PairingStep.done => _Busy(label: l10n.remotePairConnecting(flow.computer?.name ?? flow.host?.name ?? '')),
+            PairingStep.done => _Busy(
+              label: l10n.remotePairConnecting(
+                flow.computer?.name ?? flow.host?.name ?? '',
+              ),
+            ),
             PairingStep.failed => _FailedStep(error: flow.error!),
           };
     return AppPage.list(
       title: l10n.remotePairTitle,
-      subtitle: Text(widget.computers ? l10n.computerPairSubtitle : l10n.remotePairSubtitle),
+      subtitle: Text(
+        widget.computers ? l10n.computerPairSubtitle : l10n.remotePairSubtitle,
+      ),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          child: AnimatedSwitcher(duration: const Duration(milliseconds: 220), child: body),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            child: body,
+          ),
         ),
       ],
     );
@@ -239,11 +272,16 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
 
 String _fingerprintLines(String fingerprint) {
   final groups = formatPairingFingerprint(fingerprint).split(' ');
-  return [for (var i = 0; i < groups.length; i += 4) groups.skip(i).take(4).join(' ')].join('\n');
+  return [
+    for (var i = 0; i < groups.length; i += 4) groups.skip(i).take(4).join(' '),
+  ].join('\n');
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.child, this.padding = const EdgeInsets.fromLTRB(18, 18, 18, 18)});
+  const _Card({
+    required this.child,
+    this.padding = const EdgeInsets.fromLTRB(18, 18, 18, 18),
+  });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -265,9 +303,14 @@ class _Busy extends StatelessWidget {
   Widget build(BuildContext context) => _Card(
     child: Row(
       children: [
-        const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2)),
+        const SizedBox.square(
+          dimension: 20,
+          child: CircularProgressIndicator(strokeWidth: 2.2),
+        ),
         const SizedBox(width: 14),
-        Expanded(child: Text(label, style: Theme.of(context).textTheme.bodyLarge)),
+        Expanded(
+          child: Text(label, style: Theme.of(context).textTheme.bodyLarge),
+        ),
       ],
     ),
   );
@@ -289,7 +332,10 @@ class _DeepSeekGate extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(l10n.remotePairNeedsDeepSeek, style: theme.textTheme.titleMedium),
+              Text(
+                l10n.remotePairNeedsDeepSeek,
+                style: theme.textTheme.titleMedium,
+              ),
               const SizedBox(height: 6),
               Text(
                 l10n.remotePairNeedsDeepSeekBody,
@@ -308,7 +354,9 @@ class _DeepSeekGate extends ConsumerWidget {
           child: Material(
             type: MaterialType.transparency,
             clipBehavior: Clip.antiAlias,
-            shape: const RoundedSuperellipseBorder(borderRadius: AppShape.radiusLg),
+            shape: const RoundedSuperellipseBorder(
+              borderRadius: AppShape.radiusLg,
+            ),
             child: const AccountTile(),
           ),
         ),
@@ -327,7 +375,9 @@ class _ScanStep extends ConsumerWidget {
     final text = data?.text?.trim() ?? '';
     if (!context.mounted) return;
     if (text.isEmpty) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.l10n.remotePairPasteEmpty)));
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(context.l10n.remotePairPasteEmpty)),
+      );
       return;
     }
     onCode(text);
@@ -385,7 +435,9 @@ class _ConfirmStep extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final notifier = ref.read(remotePairingProvider.notifier);
-    final deepseekUserId = ref.watch(accountProvider.select((a) => a.profile?.id));
+    final deepseekUserId = ref.watch(
+      accountProvider.select((a) => a.profile?.id),
+    );
     Widget fact(String label, String value) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
@@ -393,10 +445,20 @@ class _ConfirmStep extends ConsumerWidget {
         children: [
           SizedBox(
             width: 64,
-            child: Text(label, style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary)),
+            child: Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.textTertiary,
+              ),
+            ),
           ),
           Expanded(
-            child: Text(value, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
+            child: Text(
+              value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium,
+            ),
           ),
         ],
       ),
@@ -410,19 +472,38 @@ class _ConfirmStep extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  Icon(AppIcons.computer, size: 22, color: theme.colorScheme.primary),
+                  Icon(
+                    AppIcons.computer,
+                    size: 22,
+                    color: theme.colorScheme.primary,
+                  ),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(l10n.remotePairConfirmTitle, style: theme.textTheme.titleMedium)),
+                  Expanded(
+                    child: Text(
+                      l10n.remotePairConfirmTitle,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
-              fact(l10n.remotePairComputer, offer.hostName.isEmpty ? l10n.remoteHostFallback : offer.hostName),
-              fact(computer ? l10n.computerPairAddress : l10n.remotePairServer, offer.server),
+              fact(
+                l10n.remotePairComputer,
+                offer.hostName.isEmpty
+                    ? l10n.remoteHostFallback
+                    : offer.hostName,
+              ),
+              fact(
+                computer ? l10n.computerPairAddress : l10n.remotePairServer,
+                offer.server,
+              ),
               const SizedBox(height: 2),
               if (!computer) ...[
                 Text(
                   l10n.remotePairFingerprint,
-                  style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.textTertiary,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Container(
@@ -430,30 +511,49 @@ class _ConfirmStep extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                   decoration: ShapeDecoration(
                     color: colors.codeWellBg,
-                    shape: Squircle.border(AppShape.md, side: BorderSide(color: colors.codeWellBorder, width: 0.5)),
+                    shape: Squircle.border(
+                      AppShape.md,
+                      side: BorderSide(
+                        color: colors.codeWellBorder,
+                        width: 0.5,
+                      ),
+                    ),
                   ),
                   child: Text(
                     // Four groups a line: the same rows the computer shows, read one by one.
                     _fingerprintLines(offer.fingerprint),
-                    style: AppType.mono(size: 13, color: colors.codeWellFg, height: 1.6),
+                    style: AppType.mono(
+                      size: 13,
+                      color: colors.codeWellFg,
+                      height: 1.6,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
               ],
               Text(
-                computer ? l10n.computerPairHint : l10n.remotePairFingerprintHint,
-                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary, height: 1.5),
+                computer
+                    ? l10n.computerPairHint
+                    : l10n.remotePairFingerprintHint,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.textTertiary,
+                  height: 1.5,
+                ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: () => unawaited(notifier.confirm(deepseekUserId: deepseekUserId)),
+          onPressed: () =>
+              unawaited(notifier.confirm(deepseekUserId: deepseekUserId)),
           child: Text(l10n.remotePairConfirm),
         ),
         const SizedBox(height: 4),
-        TextButton(onPressed: notifier.restart, child: Text(l10n.remotePairNotThis)),
+        TextButton(
+          onPressed: notifier.restart,
+          child: Text(l10n.remotePairNotThis),
+        ),
       ],
     );
   }
@@ -495,7 +595,8 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
     final left = session.codeExpiresAt.difference(DateTime.now());
     final expired = left.isNegative && !widget.flow.approved;
     final seconds = left.isNegative ? 0 : left.inSeconds;
-    final countdown = '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+    final countdown =
+        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
     final digits = session.code.split('');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -504,7 +605,11 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
           padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
           child: Column(
             children: [
-              Text(l10n.remotePairCodeTitle, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+              Text(
+                l10n.remotePairCodeTitle,
+                style: theme.textTheme.titleMedium,
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 16),
               Semantics(
                 label: l10n.remotePairCodeSemantics(digits.join(' ')),
@@ -512,7 +617,10 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
                 child: Row(
                   children: [
                     for (final (i, d) in digits.indexed) ...[
-                      if (i == 4) const SizedBox(width: 10) else if (i > 0) const SizedBox(width: 5),
+                      if (i == 4)
+                        const SizedBox(width: 10)
+                      else if (i > 0)
+                        const SizedBox(width: 5),
                       Expanded(child: _Digit(d)),
                     ],
                   ],
@@ -531,7 +639,10 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
               Text(
                 l10n.remotePairOneAttempt,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(color: colors.warning, height: 1.5),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.warning,
+                  height: 1.5,
+                ),
               ),
             ],
           ),
@@ -541,7 +652,10 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             if (!expired) ...[
-              const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox.square(
+                dimension: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
               const SizedBox(width: 10),
             ],
             Flexible(
@@ -551,7 +665,9 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
                     : expired
                     ? l10n.remotePairCodeExpired
                     : l10n.remotePairWaiting(countdown),
-                style: theme.textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           ],
@@ -559,7 +675,8 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
         const SizedBox(height: 8),
         if (!widget.flow.approved)
           TextButton(
-            onPressed: () => unawaited(ref.read(remotePairingProvider.notifier).cancel()),
+            onPressed: () =>
+                unawaited(ref.read(remotePairingProvider.notifier).cancel()),
             child: Text(l10n.commonCancel),
           ),
       ],
@@ -580,7 +697,10 @@ class _Digit extends StatelessWidget {
       child: DecoratedBox(
         decoration: ShapeDecoration(
           color: colors.codeWellBg,
-          shape: Squircle.border(AppShape.md, side: BorderSide(color: colors.codeWellBorder, width: 0.5)),
+          shape: Squircle.border(
+            AppShape.md,
+            side: BorderSide(color: colors.codeWellBorder, width: 0.5),
+          ),
         ),
         child: Center(
           child: FittedBox(
@@ -588,7 +708,11 @@ class _Digit extends StatelessWidget {
               padding: const EdgeInsets.all(4),
               child: Text(
                 digit,
-                style: AppType.mono(size: 28, weight: FontWeight.w600, color: colors.codeWellFg),
+                style: AppType.mono(
+                  size: 28,
+                  weight: FontWeight.w600,
+                  color: colors.codeWellFg,
+                ),
               ),
             ),
           ),
@@ -617,11 +741,17 @@ class _SwitchFailed extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(l10n.remotePairSwitchFailedTitle(hostName), style: theme.textTheme.titleMedium),
+              Text(
+                l10n.remotePairSwitchFailedTitle(hostName),
+                style: theme.textTheme.titleMedium,
+              ),
               const SizedBox(height: 8),
               Text(
                 l10n.remotePairSwitchFailedBody,
-                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.5),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.5,
+                ),
               ),
             ],
           ),
@@ -629,7 +759,10 @@ class _SwitchFailed extends StatelessWidget {
         const SizedBox(height: 16),
         FilledButton(onPressed: onRetry, child: Text(l10n.commonRetry)),
         const SizedBox(height: 4),
-        TextButton(onPressed: () => Navigator.of(context).maybePop(), child: Text(l10n.remotePairDone)),
+        TextButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: Text(l10n.remotePairDone),
+        ),
       ],
     );
   }
@@ -646,7 +779,8 @@ class _FailedStep extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final notifier = ref.read(remotePairingProvider.notifier);
-    final otherServer = error.kind == RelayPairingErrorKind.otherServer && error.server != null;
+    final otherServer =
+        error.kind == RelayPairingErrorKind.otherServer && error.server != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -658,12 +792,19 @@ class _FailedStep extends ConsumerWidget {
                 children: [
                   Icon(AppIcons.warning, size: 20, color: colors.danger),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(l10n.remotePairFailedTitle, style: theme.textTheme.titleMedium)),
+                  Expanded(
+                    child: Text(
+                      l10n.remotePairFailedTitle,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
               Text(
-                otherServer ? l10n.remotePairOtherServerBody(error.server!) : error.message,
+                otherServer
+                    ? l10n.remotePairOtherServerBody(error.server!)
+                    : error.message,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                   height: 1.5,
@@ -679,9 +820,15 @@ class _FailedStep extends ConsumerWidget {
             child: Text(l10n.remotePairSwitchServer),
           ),
           const SizedBox(height: 4),
-          TextButton(onPressed: notifier.restart, child: Text(l10n.remotePairScanAgain)),
+          TextButton(
+            onPressed: notifier.restart,
+            child: Text(l10n.remotePairScanAgain),
+          ),
         ] else
-          FilledButton(onPressed: notifier.restart, child: Text(l10n.remotePairScanAgain)),
+          FilledButton(
+            onPressed: notifier.restart,
+            child: Text(l10n.remotePairScanAgain),
+          ),
       ],
     );
   }
@@ -712,7 +859,8 @@ class _CameraScannerState extends State<_CameraScanner> {
     // Android disables ML Kit's eager provider for OCR privacy. Both the camera
     // and photo decoder need the shared SDK before mobile_scanner uses it.
     _initialization = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-        ? const MethodChannel('dsh/app').invokeMethod<void>('initializePairingScanner')
+        ? const MethodChannel('dsh/app')
+              .invokeMethod<void>('initializePairingScanner')
         : Future<void>.value();
   }
 
@@ -740,9 +888,14 @@ class _CameraScannerState extends State<_CameraScanner> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final XFile? picked;
     try {
-      picked = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
+      picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        requestFullMetadata: false,
+      );
     } catch (_) {
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.remotePairImageNoCode)));
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.remotePairImageNoCode)),
+      );
       return;
     }
     if (picked == null || !mounted) return;
@@ -750,14 +903,23 @@ class _CameraScannerState extends State<_CameraScanner> {
     try {
       await _initialization;
       if (!mounted) return;
-      capture = await _controller.analyzeImage(picked.path, formats: const [BarcodeFormat.qrCode]);
+      capture = await _controller.analyzeImage(
+        picked.path,
+        formats: const [BarcodeFormat.qrCode],
+      );
     } catch (_) {
-      if (mounted) messenger?.showSnackBar(SnackBar(content: Text(l10n.remotePairScannerFailed)));
+      if (mounted)
+        messenger?.showSnackBar(
+          SnackBar(content: Text(l10n.remotePairScannerFailed)),
+        );
       return;
     }
     if (!mounted) return;
-    if (capture == null || capture.barcodes.every((b) => (b.rawValue ?? '').isEmpty)) {
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.remotePairImageNoCode)));
+    if (capture == null ||
+        capture.barcodes.every((b) => (b.rawValue ?? '').isEmpty)) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.remotePairImageNoCode)),
+      );
       return;
     }
     _report(capture);
@@ -782,7 +944,8 @@ class _CameraScannerState extends State<_CameraScanner> {
               controller: _controller,
               onDetect: _report,
               errorBuilder: (context, error) => _CameraUnavailable(
-                message: error.errorCode == MobileScannerErrorCode.permissionDenied
+                message:
+                    error.errorCode == MobileScannerErrorCode.permissionDenied
                     ? l10n.remotePairCameraDenied
                     : l10n.remotePairCameraFailed,
               ),
@@ -800,13 +963,19 @@ class _CameraScannerState extends State<_CameraScanner> {
               customBorder: const StadiumBorder(),
               onTap: () => unawaited(_fromImage()),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Icon(AppIcons.gallery, size: 16, color: Colors.white),
                     const SizedBox(width: 6),
-                    Text(l10n.remotePairFromImage, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                    Text(
+                      l10n.remotePairFromImage,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
                   ],
                 ),
               ),
@@ -874,16 +1043,23 @@ class _SystemScannerState extends State<_SystemScanner> {
             children: [
               FilledButton.icon(
                 onPressed: _scanning ? null : () => unawaited(_scan()),
-                style: FilledButton.styleFrom(minimumSize: const Size(168, 56), textStyle: theme.textTheme.titleMedium),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(168, 56),
+                  textStyle: theme.textTheme.titleMedium,
+                ),
                 icon: const Icon(AppIcons.qrCode, size: 24),
                 label: Text(l10n.remotePairSystemScan),
               ),
               const SizedBox(height: 16),
               Text(
-                _failed ? l10n.remotePairScannerFailed : l10n.remotePairSystemScanHint,
+                _failed
+                    ? l10n.remotePairScannerFailed
+                    : l10n.remotePairSystemScanHint,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: _failed ? colors.danger : theme.colorScheme.onSurfaceVariant,
+                  color: _failed
+                      ? colors.danger
+                      : theme.colorScheme.onSurfaceVariant,
                   height: 1.5,
                 ),
               ),
@@ -916,8 +1092,10 @@ class _CameraUnavailable extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.5),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  height: 1.5,
+                ),
               ),
             ],
           ),
@@ -934,7 +1112,11 @@ class _FramePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final side = size.shortestSide * 0.64;
-    final rect = Rect.fromCenter(center: size.center(Offset.zero), width: side, height: side);
+    final rect = Rect.fromCenter(
+      center: size.center(Offset.zero),
+      width: side,
+      height: side,
+    );
     final arm = side * 0.16;
     final paint = Paint()
       ..color = Colors.white.withValues(alpha: 0.9)

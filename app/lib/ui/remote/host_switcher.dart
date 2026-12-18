@@ -37,7 +37,9 @@ class HostChip extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final host = ref.watch(activeHostProvider);
-    final name = ref.watch(hostNameProvider(host)) ?? (host.isLocal ? l10n.commonThisPhone : l10n.commonRemoteHost);
+    final name =
+        ref.watch(hostNameProvider(host)) ??
+        (host.isLocal ? l10n.commonThisPhone : l10n.commonRemoteHost);
     final view = watchHostStatus(ref, host);
     return Semantics(
       button: true,
@@ -59,11 +61,19 @@ class HostChip extends ConsumerWidget {
                   '$name · ${view.label}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppType.tabular(theme.textTheme.labelMedium!.copyWith(color: scheme.onSurfaceVariant)),
+                  style: AppType.tabular(
+                    theme.textTheme.labelMedium!.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 2),
-              Icon(AppIcons.dropdown, size: 16, color: DshColors.of(context).textTertiary),
+              Icon(
+                AppIcons.dropdown,
+                size: 16,
+                color: DshColors.of(context).textTertiary,
+              ),
             ],
           ),
         ),
@@ -75,9 +85,21 @@ class HostChip extends ConsumerWidget {
 /// "切换主机": 本机, saved SSH hosts and the DSH Remote account's hosts, each
 /// with its state; picking one makes it active. [onManage] opens the remote
 /// page.
-Future<void> showHostSheet(BuildContext context, {required VoidCallback onManage}) {
-  unawaited(ProviderScope.containerOf(context, listen: false).read(hostsProvider.notifier).ready);
-  return showAppSheet<void>(context, isScrollControlled: true, builder: (sheet) => HostSheet(onManage: onManage));
+Future<void> showHostSheet(
+  BuildContext context, {
+  required VoidCallback onManage,
+}) {
+  unawaited(
+    ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(hostsProvider.notifier).ready,
+  );
+  return showAppSheet<void>(
+    context,
+    isScrollControlled: true,
+    builder: (sheet) => HostSheet(onManage: onManage),
+  );
 }
 
 class HostSheet extends ConsumerWidget {
@@ -93,8 +115,12 @@ class HostSheet extends ConsumerWidget {
     final computers = ref.watch(computersProvider.select((s) => s.computers));
     final onThisComputer = ref.watch(thisHostPlaceProvider) != null;
     final account = ref.watch(relayAccountProvider).value;
-    final relayHosts = account?.signedIn == true ? account!.hosts : const <RelayHost>[];
-    final companion = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.companion)));
+    final relayHosts = account?.signedIn == true
+        ? account!.hosts
+        : const <RelayHost>[];
+    final companion = ref.watch(
+      slimModeProvider.select((s) => s.shows(SlimFeature.companion)),
+    );
 
     Future<void> pick(HostRef host) async {
       if (host == active) {
@@ -109,18 +135,30 @@ class HostSheet extends ConsumerWidget {
     // 本机 without its runtime: the row installs it, and switches to it once
     // installed (leaving the install page keeps the current host). A build
     // without the runtime has no 本机 row at all.
-    final localMissing = ref.watch(localRuntimeProvider.select((s) => s.status.runtimeMissing));
-    final localAvailable = ref.watch(localRuntimeProvider.select((s) => s.available));
+    final localMissing = ref.watch(
+      localRuntimeProvider.select((s) => s.status.runtimeMissing),
+    );
+    final localAvailable = ref.watch(
+      localRuntimeProvider.select((s) => s.available),
+    );
     void installLocal() {
       final navigator = Navigator.of(context);
       navigator.pop();
-      unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const LocalInstallPage(useWhenDone: true))));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const LocalInstallPage(useWhenDone: true),
+          ),
+        ),
+      );
     }
 
     return SafeArea(
       top: false,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -128,7 +166,12 @@ class HostSheet extends ConsumerWidget {
             children: [
               SheetTitleBar(l10n.remoteSwitchHost),
               SheetGroup(
-                margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                margin: const EdgeInsets.fromLTRB(
+                  SheetTitleBar.inset,
+                  0,
+                  SheetTitleBar.inset,
+                  12,
+                ),
                 children: [
                   if (localAvailable)
                     _HostRow(
@@ -136,7 +179,9 @@ class HostSheet extends ConsumerWidget {
                       title: l10n.commonThisPhone,
                       subtitle: l10n.remoteThisPhoneDsh,
                       active: active.isLocal,
-                      onTap: localMissing ? installLocal : () => pick(HostRef.local),
+                      onTap: localMissing
+                          ? installLocal
+                          : () => pick(HostRef.local),
                     ),
                   if (onThisComputer)
                     _HostRow(
@@ -158,7 +203,9 @@ class HostSheet extends ConsumerWidget {
                     _HostRow(
                       host: HostRef.ssh(h.id),
                       title: h.name,
-                      subtitle: 'SSH · ${h.address}',
+                      subtitle: h.serviceUrl != null
+                          ? '服务商线路 · ${h.host}'
+                          : 'SSH · ${h.address}',
                       active: active == HostRef.ssh(h.id),
                       onTap: () => pick(HostRef.ssh(h.id)),
                     ),
@@ -168,7 +215,9 @@ class HostSheet extends ConsumerWidget {
                       title: h.name,
                       subtitle: h.platform == null
                           ? l10n.remoteRemoteLabel
-                          : l10n.remoteRemotePlatform(RelayHost.platformLabel(h.platform!)),
+                          : l10n.remoteRemotePlatform(
+                              RelayHost.platformLabel(h.platform!),
+                            ),
                       active: active == HostRef.relay(h.id),
                       relay: h,
                       onTap: () => pick(HostRef.relay(h.id, name: h.name)),
@@ -177,15 +226,26 @@ class HostSheet extends ConsumerWidget {
               ),
               if (relayHosts.length > 1)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset + 8, 0, SheetTitleBar.inset + 8, 12),
+                  padding: const EdgeInsets.fromLTRB(
+                    SheetTitleBar.inset + 8,
+                    0,
+                    SheetTitleBar.inset + 8,
+                    12,
+                  ),
                   child: Text(
                     l10n.remoteRelaySwitchWarning,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: DshColors.of(context).textTertiary),
                   ),
                 ),
               const AgentBackendSection(),
               SheetGroup(
-                margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                margin: const EdgeInsets.fromLTRB(
+                  SheetTitleBar.inset,
+                  0,
+                  SheetTitleBar.inset,
+                  12,
+                ),
                 children: [
                   // The hive is a tap from the drawer: all the agents of all Hosts, and their rooms.
                   if (!isDesktop) const HiveEntryTile(),
@@ -199,17 +259,26 @@ class HostSheet extends ConsumerWidget {
                         final navigator = Navigator.of(context);
                         navigator.pop();
                         unawaited(
-                          navigator.push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true))),
+                          navigator.push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  const CompanionPage(sections: true),
+                            ),
+                          ),
                         );
                       },
                     ),
                   SettingsTile(
-                    icon: ssh.isEmpty && relayHosts.isEmpty && computers.isEmpty ? AppIcons.add : AppIcons.configure,
+                    icon: ssh.isEmpty && relayHosts.isEmpty && computers.isEmpty
+                        ? AppIcons.add
+                        : AppIcons.configure,
                     tinted: false,
-                    title: ssh.isEmpty && relayHosts.isEmpty && computers.isEmpty
+                    title:
+                        ssh.isEmpty && relayHosts.isEmpty && computers.isEmpty
                         ? l10n.remoteConnectComputer
                         : l10n.remoteManageHosts,
-                    subtitle: ssh.isEmpty && relayHosts.isEmpty && computers.isEmpty
+                    subtitle:
+                        ssh.isEmpty && relayHosts.isEmpty && computers.isEmpty
                         ? l10n.remoteConnectionMethods
                         : null,
                     onTap: () {
@@ -276,7 +345,9 @@ class _HostRow extends ConsumerWidget {
                   Text(view.label),
                 ],
               ),
-        trailing: active ? Icon(AppIcons.selected, size: 20, color: scheme.primary) : const SizedBox(width: 20),
+        trailing: active
+            ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
+            : const SizedBox(width: 20),
       ),
     );
   }

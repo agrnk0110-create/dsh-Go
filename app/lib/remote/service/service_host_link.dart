@@ -154,6 +154,7 @@ class ServiceHostLink implements HostLink {
 
   void _connected(DshClient client, Uri uri) {
     _client = client;
+    _clients.add(client);
     _muxSub?.cancel();
     _muxSub = client.mux.states.listen(_onMuxState);
     _emit(
@@ -191,20 +192,29 @@ class ServiceHostLink implements HostLink {
         }
         break;
       case DshConnectionState.unauthorized:
+        _muxSub?.cancel();
+        _muxSub = null;
+        final old = _client;
         _client = null;
+        if (old != null) unawaited(old.close());
         _emit(
           HostLinkStatus(
             HostLinkPhase.failed,
             step: HostLinkStep.login,
             error: HostLinkError(
               HostLinkErrorKind.loginFailed,
-              '服务商线路登录已失效，请重新填 token',
+              '服务商线路登录已失效，请重新扫描电脑上的二维码',
               retryable: false,
             ),
           ),
         );
         break;
       case DshConnectionState.closed:
+        _muxSub?.cancel();
+        _muxSub = null;
+        final old = _client;
+        _client = null;
+        if (old != null) unawaited(old.close());
         _emit(
           const HostLinkStatus(
             HostLinkPhase.failed,
