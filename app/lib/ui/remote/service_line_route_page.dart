@@ -28,7 +28,7 @@ class _ProbeResult {
 
 class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
   bool _testing = false;
-  Map<String, _ProbeResult>? _results;
+  Map<ServiceLineRouteMode, _ProbeResult>? _results;
 
   SshHostConfig? _probeHost(List<SshHostConfig> hosts) {
     if (hosts.isEmpty) return null;
@@ -78,7 +78,8 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
       return const _ProbeResult(false, '连不上');
     } on HttpException {
       return const _ProbeResult(false, '连不上');
-    } catch (_) {
+    } catch (e) {
+      debugPrint('service-line probe \$uri failed: \$e');
       return const _ProbeResult(false, '连不上');
     } finally {
       client.close(force: true);
@@ -101,7 +102,11 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
     if (!mounted) return;
     setState(() {
       _testing = false;
-      _results = {'局域网': results[0], 'IPv6 直连': results[1], 'ZeroNews': results[2]};
+      _results = {
+        ServiceLineRouteMode.lan: results[0],
+        ServiceLineRouteMode.ipv6: results[1],
+        ServiceLineRouteMode.https: results[2],
+      };
     });
   }
 
@@ -118,45 +123,45 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
       subtitle: const Text('手动选择服务商线路的走法，或交给自动测速'),
       children: [
         SettingsSection(
-          title: '线路检测',
-          footer: Text(host == null ? '还没有服务商线路主机。' : '实测「${host.name}」这几条线路的连通延迟，不会切换当前线路。'),
+          footer: Text(
+            host == null
+                ? '还没有服务商线路主机。'
+                : '点上方「一键测试连通性」会把延迟标到下面每条线路上，不会切换当前线路。\n选好后会自动重连当前这台服务商主机。',
+          ),
           children: [
             SettingsTile(
               key: const ValueKey('service-line-probe-button'),
               title: _testing ? '正在测试…' : '一键测试连通性',
-              subtitle: _testing ? null : '同时测局域网、IPv6 直连和 ZeroNews',
+              subtitle: _testing ? '同时测局域网、IPv6 直连和 ZeroNews' : '同时测局域网、IPv6 直连和 ZeroNews',
               onTap: _testing || host == null ? null : () => _runProbe(host),
               trailing: _testing
                   ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
                   : null,
             ),
-            if (results != null)
-              for (final entry in results.entries)
-                SettingsTile(
-                  key: ValueKey('service-line-probe-${entry.key}'),
-                  title: entry.key,
-                  subtitle: null,
-                  trailing: Text(
-                    entry.value.text,
-                    style: TextStyle(
-                      color: entry.value.ok ? theme.colorScheme.primary : theme.colorScheme.error,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-          ],
-        ),
-        SettingsSection(
-          footer: const Text('选好后会自动重连当前这台服务商主机。'),
-          children: [
             for (final mode in ServiceLineRouteMode.values)
               SettingsTile(
                 key: ValueKey('service-line-route-${mode.name}'),
                 title: serviceLineRouteModeLabel(mode),
                 subtitle: serviceLineRouteModeHint(mode),
-                trailing: SizedBox.square(
-                  dimension: 32,
-                  child: Icon(current == mode ? AppIcons.radioOn : AppIcons.radioOff, size: 24),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (mode != ServiceLineRouteMode.auto && results?[mode] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Text(
+                          results[mode]!.text,
+                          style: TextStyle(
+                            color: results[mode]!.ok ? theme.colorScheme.primary : theme.colorScheme.error,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    SizedBox.square(
+                      dimension: 32,
+                      child: Icon(current == mode ? AppIcons.radioOn : AppIcons.radioOff, size: 24),
+                    ),
+                  ],
                 ),
                 onTap: () async {
                   await writeServiceLineRouteMode(mode);
