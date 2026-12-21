@@ -140,6 +140,7 @@ void main() {
       expect(dot.tone, StatusTone.ok);
       expect(dot.size, 5);
       expect(dot.alwaysBreathe, isTrue);
+      expect(dot.breatheHalfPeriod, const Duration(milliseconds: 1200));
       final title = tester.getRect(find.text('增加一个新需求'));
       final line = tester.getRect(find.text('DSHgo'));
       final connectionRect = tester.getRect(find.text('已连接'));
@@ -185,6 +186,7 @@ void main() {
       );
       expect(dot.tone, StatusTone.warn);
       expect(dot.alwaysBreathe, isTrue);
+      expect(dot.breatheHalfPeriod, const Duration(milliseconds: 975));
       expect(tester.takeException(), isNull);
     });
 

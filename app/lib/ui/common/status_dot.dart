@@ -40,6 +40,7 @@ class StatusDot extends StatefulWidget {
     this.size = 8,
     this.animateColor = false,
     this.alwaysBreathe = false,
+    this.breatheHalfPeriod = const Duration(milliseconds: 1200),
   });
 
   final StatusTone tone;
@@ -51,6 +52,9 @@ class StatusDot extends StatefulWidget {
   /// Breathe in every tone, not only [StatusTone.busy]. The chat header uses
   /// this for its connection light: green when connected, yellow when not.
   final bool alwaysBreathe;
+
+  /// Half of the breathing cycle when the dot pulses.
+  final Duration breatheHalfPeriod;
 
   static Color colorFor(BuildContext context, StatusTone tone) {
     final colors = DshColors.of(context);
@@ -124,12 +128,14 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
       _desktopPulse?.stop();
       final pulse = _pulse ??= AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 1200),
+        duration: widget.breatheHalfPeriod,
       );
+      final periodChanged = pulse.duration != widget.breatheHalfPeriod;
+      if (periodChanged) pulse.duration = widget.breatheHalfPeriod;
       _opacity = _opacity == null || identical(_opacity, _desktopPulse)
           ? pulse.drive(Tween(begin: 1.0, end: 0.35).chain(CurveTween(curve: AppMotion.std)))
           : _opacity;
-      if (!pulse.isAnimating) pulse.repeat(reverse: true);
+      if (!pulse.isAnimating || periodChanged) pulse.repeat(reverse: true);
       _passive.setActive(tickersEnabled);
     } else {
       _desktopPulse?.stop();
