@@ -20,6 +20,7 @@ import '../../desktop/clipboard_attachments.dart';
 import '../../desktop/platform.dart';
 import '../../desktop/ui/file_drop_overlay.dart';
 import '../../feel/feel.dart';
+import '../../performance/performance_state.dart';
 import '../../l10n/l10n.dart';
 import '../../remote/computer/computer_link.dart' show ComputerLink;
 import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
@@ -1957,10 +1958,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       ref.listen(chatProvider(sessionId).select((s) => streamingReplyText(s.items)), (previous, next) {
         if (next == null) return _texture.reset();
         final beat = _texture.next(next);
-        if (beat != null && inFront()) Feel.stream(beat);
+        // 轻量模式（含过热自降级）下不跟每个字打细碎触感：持续的振动也在加热。
+        if (beat != null && inFront() && !ref.read(performanceDefaultsProvider).lightweight) Feel.stream(beat);
       });
       ref.listen(chatProvider(sessionId).select((s) => toolBeats(s.items)), (previous, next) {
         if (previous == null || !ref.read(chatProvider(sessionId)).running || !inFront()) return;
+        if (ref.read(performanceDefaultsProvider).lightweight) return;
         feelToolBeats(previous, next);
       });
     }
