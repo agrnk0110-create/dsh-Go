@@ -467,6 +467,7 @@ class DshRemoteRelayBackend implements RelayBackend, RelayNetworkBackend, RelayP
     'PEER_IDENTITY_MISMATCH' => HostLinkDiagnosticCode.remotePeerIdentityMismatch,
     'HOST_NOT_TRUSTED' => HostLinkDiagnosticCode.remoteHostNotTrusted,
     'CONNECTION_REPLACED' => HostLinkDiagnosticCode.remoteConnectionReplaced,
+    'CONNECTION_IN_USE' => HostLinkDiagnosticCode.remoteConnectionInUse,
     'CONNECTION_REJECTED' => HostLinkDiagnosticCode.remoteConnectionRejected,
     'MEMBERSHIP_REQUIRED' => HostLinkDiagnosticCode.remoteMembershipRequired,
     'DEVICE_NOT_FOUND' => HostLinkDiagnosticCode.remoteDeviceNotFound,

@@ -118,6 +118,7 @@ enum HostLinkDiagnosticCode {
   remotePeerIdentityMismatch,
   remoteHostNotTrusted,
   remoteConnectionReplaced,
+  remoteConnectionInUse,
   remoteConnectionRejected,
   remoteMembershipRequired,
   remoteDeviceNotFound,

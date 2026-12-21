@@ -98,6 +98,12 @@ void main() {
       expect(e.retryable, isTrue);
       expect(e.detail, contains('SECURE_CHANNEL_FAILED'));
     });
+
+    test('connection-in-use keeps the stable diagnostic for a busy relay probe', () {
+      final e = map('CONNECTION_IN_USE');
+      expect(e.diagnosticCode, HostLinkDiagnosticCode.remoteConnectionInUse);
+      expect(e.retryable, isFalse);
+    });
   });
 
   group('DshRemoteRelayBackend', () {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dsh_remote/dsh_remote.dart' show RemoteConnectException;
 
+import '../../remote/link_status.dart';
 import '../../remote/relay/relay_backend.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
@@ -106,11 +107,14 @@ class _ServiceLineRoutePageState extends ConsumerState<ServiceLineRoutePage> {
       return _ProbeResult(true, '${elapsed.inMilliseconds} ms');
     } on TimeoutException {
       return const _ProbeResult(false, '超时');
-    } on RemoteConnectException catch (e) {
-      if (e.code == 'CONNECTION_IN_USE') return const _ProbeResult(true, '正在使用');
-      debugPrint('service-line relay probe failed: $e');
-      return const _ProbeResult(false, '连不上');
     } catch (e) {
+      // The backend adapter maps RemoteConnectException through
+      // HostLinkError. Keep both the typed diagnostic and the direct dsh_remote
+      // error useful to callers such as tests.
+      if (e is HostLinkError && e.diagnosticCode == HostLinkDiagnosticCode.remoteConnectionInUse ||
+          e is RemoteConnectException && e.code == 'CONNECTION_IN_USE') {
+        return const _ProbeResult(true, '正在使用');
+      }
       debugPrint('service-line relay probe failed: $e');
       return const _ProbeResult(false, '连不上');
     }
