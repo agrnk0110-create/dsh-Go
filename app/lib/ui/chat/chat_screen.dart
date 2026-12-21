@@ -63,7 +63,8 @@ import '../../state/settings_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../../state/usage_state.dart';
 import '../../state/voice_state.dart';
-import '../../state/workspaces_state.dart' show selectedWorkspaceProvider, workspaceTitle;
+import '../../state/workspaces_state.dart'
+    show selectedWorkspaceProvider, workspaceTitle, workspacesProvider;
 import '../../usage/usage_stats.dart';
 import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
@@ -2026,6 +2027,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final newChat = sessionId == null;
     final workspace =
         ref.watch(selectedWorkspaceProvider) ?? (newChat ? ref.watch(recentWorkspaceForNewChatProvider) : null);
+    // Multi-workspace hosts name this conversation's workspace in the small
+    // line under the title. With a single workspace that line keeps the
+    // connection and turn status.
+    final workspaceName = ref.watch(
+      workspacesProvider.select((s) {
+        if (s.workspaces.length <= 1) return null;
+        final owner = newChat ? workspace : s.bySession(sessionId);
+        return owner == null ? null : workspaceTitle(owner);
+      }),
+    );
     final inHostDefault = newChat && workspace == null && ref.watch(newChatInHostDefaultProvider);
     // A one-shot subagent takes no messages: DSH Web shows it read-only.
     final readOnly =
@@ -2232,6 +2243,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                   status: status,
                   sessionStatus: local ? null : sessionStatus,
                   detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
+                  workspace: workspaceName,
                   onOpenDrawer: widget.onOpenDrawer,
                   back: widget.back,
                   onNewChat: sessionId == null || isChild || widget.back != null

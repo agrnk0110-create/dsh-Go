@@ -23,8 +23,12 @@ Future<void> _pump(
   String title = '修复登录重复提交',
   String status = '连接已断开',
   String? detail,
+  String? workspace,
+  HeaderStatus? sessionStatus,
+  StatusTone statusTone = StatusTone.ok,
   bool chip = true,
   bool agents = false,
+  bool disableAnimations = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 800);
@@ -33,14 +37,19 @@ Future<void> _pump(
     testApp(
       Builder(
         builder: (context) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(scale),
+            disableAnimations: disableAnimations,
+          ),
           child: Scaffold(
             body: Align(
               alignment: Alignment.topCenter,
               child: ChatHeader(
                 title: title,
-                status: HeaderStatus(StatusTone.ok, status),
+                status: HeaderStatus(statusTone, status),
+                sessionStatus: sessionStatus,
                 detail: detail,
+                workspace: workspace,
                 trailing: chip
                     ? ModelChip(selection: testCatalog.defaultSelection, onSelected: (_) {}, grouped: true)
                     : null,
@@ -100,6 +109,137 @@ void main() {
       expect(cut(tester, '正在重新连接'), isTrue);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('the workspace line', () {
+    testWidgets('a workspace shares the line with the connection status', (tester) async {
+      await _pump(
+        tester,
+        width: 390,
+        scale: 1,
+        chip: false,
+        title: '增加一个新需求',
+        status: '已连接',
+        detail: 'DSH Remote 中继',
+        sessionStatus: const HeaderStatus(StatusTone.ok, '生成中'),
+        workspace: 'DSHgo',
+      );
+      expect(find.text('DSHgo'), findsOneWidget);
+      expect(find.text('已连接'), findsOneWidget);
+      expect(find.textContaining('DSH Remote'), findsNothing);
+      expect(find.textContaining('生成中'), findsNothing);
+      final text = tester.widget<Text>(find.text('DSHgo'));
+      expect(text.style?.fontSize, lessThan(15));
+      expect(text.style?.fontSize, 10.5);
+      final connection = tester.widget<Text>(find.text('已连接'));
+      expect(connection.style?.fontSize, 10);
+      expect(tester.renderObject<RenderParagraph>(find.text('已连接')).didExceedMaxLines, isFalse);
+      final dot = tester.widget<StatusDot>(
+        find.descendant(of: find.byType(ChatHeader), matching: find.byType(StatusDot)),
+      );
+      expect(dot.tone, StatusTone.ok);
+      expect(dot.size, 5);
+      expect(dot.alwaysBreathe, isTrue);
+      final title = tester.getRect(find.text('增加一个新需求'));
+      final line = tester.getRect(find.text('DSHgo'));
+      final connectionRect = tester.getRect(find.text('已连接'));
+      final pill = _rect(tester, 'chat-title-pill');
+      expect(line.top, greaterThanOrEqualTo(title.bottom - 0.5));
+      expect(line.bottom, lessThanOrEqualTo(pill.bottom));
+      expect(connectionRect.left, greaterThan(line.right));
+      expect(connectionRect.right, lessThanOrEqualTo(pill.right));
+      expect(connectionRect.center.dy, closeTo(line.center.dy, 1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a running turn still shows the workspace', (tester) async {
+      await _pump(
+        tester,
+        width: 390,
+        scale: 1,
+        chip: false,
+        status: '已连接',
+        detail: 'DSH Remote 中继',
+        sessionStatus: const HeaderStatus(StatusTone.busy, '生成中'),
+        workspace: 'DSHgo',
+      );
+      expect(find.text('DSHgo'), findsOneWidget);
+      expect(find.textContaining('生成中'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a connection warning keeps the workspace and its breathing dot', (tester) async {
+      await _pump(
+        tester,
+        width: 390,
+        scale: 1,
+        chip: false,
+        status: '连接已断开',
+        statusTone: StatusTone.warn,
+        workspace: 'DSHgo',
+      );
+      expect(find.text('连接已断开'), findsOneWidget);
+      expect(find.text('DSHgo'), findsOneWidget);
+      final dot = tester.widget<StatusDot>(
+        find.descendant(of: find.byType(ChatHeader), matching: find.byType(StatusDot)),
+      );
+      expect(dot.tone, StatusTone.warn);
+      expect(dot.alwaysBreathe, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a session warning keeps the status line', (tester) async {
+      await _pump(
+        tester,
+        width: 390,
+        scale: 1,
+        chip: false,
+        status: '已连接',
+        detail: 'DSH Remote 中继',
+        sessionStatus: const HeaderStatus(StatusTone.warn, '等待批准'),
+        workspace: 'DSHgo',
+      );
+      expect(find.textContaining('等待批准'), findsOneWidget);
+      expect(find.text('DSHgo'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the connection dot holds still when the system asks for less motion', (tester) async {
+      await _pump(
+        tester,
+        width: 390,
+        scale: 1,
+        chip: false,
+        status: '已连接',
+        workspace: 'DSHgo',
+        disableAnimations: true,
+      );
+      expect(find.text('已连接'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final width in [360.0, 390.0]) {
+      for (final scale in [1.0, 1.5, 2.0]) {
+        testWidgets('a long workspace shortens at $width × $scale', (tester) async {
+          await _pump(
+            tester,
+            width: width,
+            scale: scale,
+            chip: false,
+            status: '连接已断开',
+            workspace: '一个名字特别特别特别特别特别特别特别特别特别特别长的工作区',
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(find.textContaining('工作区').first);
+          expect(paragraph.didExceedMaxLines, isTrue);
+          expect(tester.takeException(), isNull);
+          final pill = _rect(tester, 'chat-title-pill');
+          final line = tester.getRect(find.textContaining('工作区').first);
+          expect(line.left, greaterThanOrEqualTo(pill.left));
+          expect(line.right, lessThanOrEqualTo(pill.right));
+        });
+      }
+    }
   });
 
   setUpAll(loadTestFonts);

@@ -15,6 +15,7 @@ import 'package:dsh_app/state/models_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/state/usage_state.dart';
+import 'package:dsh_app/state/workspaces_state.dart';
 import 'package:dsh_app/ui/common/side_insets.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -400,6 +401,7 @@ class ChatHarness {
     this.balance = healthyBalance,
     this.settings = const AppSettings(loaded: true, apiKey: testKey),
     this.catalog,
+    this.workspaces = const WorkspacesState(),
     this.runtime,
     this.extra = const [],
     this.newChatCatalogs = false,
@@ -415,6 +417,7 @@ class ChatHarness {
   final BalanceResult balance;
   final AppSettings settings;
   final ModelCatalog? catalog;
+  final WorkspacesState workspaces;
   final LocalRuntimeController Function()? runtime;
 
   /// Overrides of providers the harness leaves alone (the active host, updates).
@@ -448,6 +451,7 @@ class ChatHarness {
     }),
     attachmentPickerProvider.overrideWithValue(picker),
     settingsProvider.overrideWith(() => TestSettings(settings)),
+    workspacesProvider.overrideWith(() => _FixedWorkspaces(workspaces)),
     // The test key must not send dictation to DeepSeek: the phone's and the
     // engine's recognizers as before (test/speech covers the cloud ones).
     voiceCloudProvider.overrideWithValue((_) async => null),
@@ -489,6 +493,15 @@ Uint8List bytesOf(String path) => File(path).readAsBytesSync();
 class NoLocalEngine extends LocalConnectionController {
   @override
   Future<HostConnection?> build() async => null;
+}
+
+class _FixedWorkspaces extends WorkspacesController {
+  _FixedWorkspaces(this.value);
+
+  final WorkspacesState value;
+
+  @override
+  WorkspacesState build() => value;
 }
 
 /// A 4×4 PNG: real bytes, so thumbnails decode in tests.

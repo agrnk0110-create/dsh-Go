@@ -61,6 +61,7 @@ class ChatHeader extends ConsumerStatefulWidget {
     required this.status,
     this.sessionStatus,
     this.detail,
+    this.workspace,
     this.trailing,
     this.onOpenDrawer,
     this.back,
@@ -79,6 +80,12 @@ class ChatHeader extends ConsumerStatefulWidget {
 
   /// What follows the status under the title when no session status is shown. Shortens first.
   final String? detail;
+
+  /// The conversation's workspace, shown in the small line under the title
+  /// alongside the connection state. Set only when the host has more than one
+  /// workspace. A warning about the turn itself still takes the line over so
+  /// it is never hidden.
+  final String? workspace;
 
   /// 右侧件(模型胶囊 [ModelChip])。需要传 `grouped: true` 与顶栏共享一次
   /// 背景采样。顶栏按它的固有宽度(带不带「· 高」)和标题胶囊分地方。
@@ -157,7 +164,21 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
     final baseTitleStyle = theme.textTheme.titleSmall?.copyWith(fontSize: 15, height: 1.3);
     final titleStyle = baseTitleStyle == null ? null : themeStyle.headerTitleTextStyle(baseTitleStyle);
     final statusStyle = theme.textTheme.labelSmall?.copyWith(fontSize: 11, height: 1.25);
-    final titleFloor = _titleFloor(context, statusStyle);
+    final workspaceStyle = theme.textTheme.labelSmall?.copyWith(
+      fontSize: 10.5,
+      height: 1.25,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0,
+      color: dsh.textTertiary,
+    );
+    final connectionStyle = theme.textTheme.labelSmall?.copyWith(
+      fontSize: 10,
+      height: 1.24,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.02,
+      color: StatusDot.colorFor(context, widget.status.tone),
+    );
+    final titleFloor = _titleFloor(context, statusStyle, workspaceStyle, connectionStyle);
     // The schedule clock widens the pill by this much over its plain right
     // padding, while the bar can afford it (see [_HeaderRow]).
     final scheduled = widget.dshSession && ref.watch(headerSchedulesProvider.select((s) => s.shown));
@@ -285,51 +306,61 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                               textFloor: titleFloor - _pillPadding * 2,
                               text: Padding(
                                 padding: const EdgeInsets.symmetric(vertical: 4),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _ChatHeaderTitle(widget.title, style: titleStyle, parent: widget.dshSession),
-                                    _StatusLine(
-                                      status: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          StatusDot(tone: widget.status.tone, size: _dot),
-                                          const SizedBox(width: _dotGap),
-                                          Flexible(
-                                            child: _StatusLabel(
-                                              status: widget.status,
-                                              style: statusStyle?.copyWith(
-                                                color: widget.status.tone == StatusTone.warn
-                                                    ? dsh.warning
-                                                    : dsh.textTertiary,
+                                child: IntrinsicWidth(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      _ChatHeaderTitle(widget.title, style: titleStyle, parent: widget.dshSession),
+                                      if (_showsWorkspace)
+                                        _WorkspaceLine(
+                                          widget.workspace!,
+                                          style: workspaceStyle,
+                                          status: widget.status,
+                                          connectionStyle: connectionStyle,
+                                        )
+                                      else
+                                      _StatusLine(
+                                        status: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            StatusDot(tone: widget.status.tone, size: _dot),
+                                            const SizedBox(width: _dotGap),
+                                            Flexible(
+                                              child: _StatusLabel(
+                                                status: widget.status,
+                                                style: statusStyle?.copyWith(
+                                                  color: widget.status.tone == StatusTone.warn
+                                                      ? dsh.warning
+                                                      : dsh.textTertiary,
+                                                ),
                                               ),
                                             ),
+                                          ],
+                                        ),
+                                        detail: switch ((widget.sessionStatus, widget.detail)) {
+                                          (final session?, _) => _StatusLabel(
+                                            status: session,
+                                            prefix: ' · ',
+                                            style: statusStyle?.copyWith(
+                                              color: session.tone == StatusTone.warn ? dsh.warning : dsh.textTertiary,
+                                            ),
                                           ),
-                                        ],
+                                          (_, final detail?) => FluidTextSwap(
+                                            value: detail,
+                                            child: Text(
+                                              ' · $detail',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: statusStyle?.copyWith(color: dsh.textTertiary),
+                                            ),
+                                          ),
+                                          _ => const SizedBox.shrink(),
+                                        },
                                       ),
-                                      detail: switch ((widget.sessionStatus, widget.detail)) {
-                                        (final session?, _) => _StatusLabel(
-                                          status: session,
-                                          prefix: ' · ',
-                                          style: statusStyle?.copyWith(
-                                            color: session.tone == StatusTone.warn ? dsh.warning : dsh.textTertiary,
-                                          ),
-                                        ),
-                                        (_, final detail?) => FluidTextSwap(
-                                          value: detail,
-                                          child: Text(
-                                            ' · $detail',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: statusStyle?.copyWith(color: dsh.textTertiary),
-                                          ),
-                                        ),
-                                        _ => const SizedBox.shrink(),
-                                      },
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                               // Not a DSH session: no clock, only the pill's
@@ -423,20 +454,58 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
   static const _pillPadding = HeaderScheduleCap.padding;
   static const _dot = 6.0;
   static const _dotGap = 5.0;
+  static const _workspaceIcon = 12.0;
+  static const _workspaceGap = 4.0;
+  static const _connectionDot = 5.0;
+  static const _connectionGap = 4.0;
+
+  /// Whether the line under the title shows the workspace. A connection
+  /// warning stays on that line too, beside the workspace and a coloured
+  /// breathing dot; a warning about the turn itself still gets the full line.
+  bool get _showsWorkspace {
+    final sessionTone = widget.sessionStatus?.tone;
+    return widget.workspace != null &&
+        sessionTone != StatusTone.warn &&
+        sessionTone != StatusTone.error;
+  }
 
   /// The least the title pill keeps against the model chip: the title's first
-  /// four characters (or all of a shorter one) and the whole status line, the
-  /// host's name included, up to eight characters' width.
-  double _titleFloor(BuildContext context, TextStyle? statusStyle) {
+  /// five characters (or all of a shorter one) and the line under it, up to
+  /// eight characters' width.
+  double _titleFloor(BuildContext context, TextStyle? statusStyle, TextStyle? workspaceStyle, TextStyle? connectionStyle) {
     final scaler = MediaQuery.textScalerOf(context);
-    _statusPainter
-      ..text = TextSpan(text: widget.status.label, style: DefaultTextStyle.of(context).style.merge(statusStyle))
-      ..textDirection = Directionality.of(context)
-      ..textScaler = scaler
-      ..layout();
-    final statusLine = _dot + _dotGap + _statusPainter.width;
+    final baseStyle = DefaultTextStyle.of(context).style;
+    final double line;
+    if (_showsWorkspace) {
+      _statusPainter
+        ..text = TextSpan(text: widget.workspace, style: baseStyle.merge(workspaceStyle))
+        ..textDirection = Directionality.of(context)
+        ..textScaler = scaler
+        ..layout();
+      final workspaceWidth = _statusPainter.width;
+      _statusPainter
+        ..text = TextSpan(text: widget.status.label, style: baseStyle.merge(connectionStyle))
+        ..textDirection = Directionality.of(context)
+        ..textScaler = scaler
+        ..layout();
+      line =
+          _workspaceIcon +
+          _workspaceGap +
+          workspaceWidth +
+          _connectionGap +
+          _connectionDot +
+          _connectionGap +
+          _statusPainter.width;
+    } else {
+      _statusPainter
+        ..text = TextSpan(text: widget.status.label, style: baseStyle.merge(statusStyle))
+        ..textDirection = Directionality.of(context)
+        ..textScaler = scaler
+        ..layout();
+      line = _dot + _dotGap + _statusPainter.width;
+    }
     final title = scaler.scale(15);
-    return _pillPadding * 2 + math.max(title * 5, math.min(statusLine, title * 8));
+    return _pillPadding * 2 + math.max(title * 5, math.min(line, title * 8));
   }
 }
 
@@ -812,6 +881,50 @@ class _RenderPillContent extends RenderBox
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     visitor(_text);
     if (_showsEnd) visitor(_end);
+  }
+}
+
+/// The line under the title when a multi-workspace host knows this chat's
+/// workspace: a small folder mark and its name, with the connection state on
+/// the right.
+class _WorkspaceLine extends StatelessWidget {
+  const _WorkspaceLine(this.workspace, {this.style, required this.status, this.connectionStyle});
+
+  final String workspace;
+  final TextStyle? style;
+  final HeaderStatus status;
+  final TextStyle? connectionStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = style?.color ?? DshColors.of(context).textTertiary;
+    return Tooltip(
+      message: workspace,
+      excludeFromSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.max,
+        children: [
+          Icon(AppIcons.workspace, size: _ChatHeaderState._workspaceIcon, color: color),
+          const SizedBox(width: _ChatHeaderState._workspaceGap),
+          Expanded(
+            child: Text(workspace, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+          ),
+          const SizedBox(width: _ChatHeaderState._connectionGap),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StatusDot(
+                tone: status.tone,
+                size: _ChatHeaderState._connectionDot,
+                alwaysBreathe: true,
+              ),
+              const SizedBox(width: _ChatHeaderState._connectionGap),
+              Flexible(child: _StatusLabel(status: status, style: connectionStyle)),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 

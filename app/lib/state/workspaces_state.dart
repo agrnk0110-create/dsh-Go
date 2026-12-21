@@ -66,6 +66,14 @@ class WorkspacesState {
     return null;
   }
 
+  Workspace? bySession(String? sessionId) {
+    if (sessionId == null) return null;
+    for (final w in workspaces) {
+      if (w.sessionIds.contains(sessionId)) return w;
+    }
+    return null;
+  }
+
   WorkspacesState copyWith({
     WorkspacesStatus? status,
     List<Workspace>? workspaces,

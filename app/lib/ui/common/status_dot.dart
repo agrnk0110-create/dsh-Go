@@ -34,13 +34,23 @@ enum StatusTone {
 /// 颜色**不是唯一信号**:旁边总要配文字("运行中"/"已停止"),
 /// 色弱用户和读屏都靠文字。
 class StatusDot extends StatefulWidget {
-  const StatusDot({super.key, required this.tone, this.size = 8, this.animateColor = false});
+  const StatusDot({
+    super.key,
+    required this.tone,
+    this.size = 8,
+    this.animateColor = false,
+    this.alwaysBreathe = false,
+  });
 
   final StatusTone tone;
   final double size;
 
   /// Smoothly glides the dot colour on tone changes (used by [AnimatedStatusDot]).
   final bool animateColor;
+
+  /// Breathe in every tone, not only [StatusTone.busy]. The chat header uses
+  /// this for its connection light: green when connected, yellow when not.
+  final bool alwaysBreathe;
 
   static Color colorFor(BuildContext context, StatusTone tone) {
     final colors = DshColors.of(context);
@@ -98,7 +108,7 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
 
   void _sync() {
     final tickersEnabled = TickerMode.valuesOf(context).enabled;
-    final shouldPulse = widget.tone == StatusTone.busy && !AppMotion.reduced(context);
+    final shouldPulse = (widget.tone == StatusTone.busy || widget.alwaysBreathe) && !AppMotion.reduced(context);
     if (shouldPulse && isDesktop) {
       // On desktop Skia, every vsync schedules a full-window swapchain present;
       // step the ambient 1.2s dot pulse at ~15 Hz instead of 120 Hz.
