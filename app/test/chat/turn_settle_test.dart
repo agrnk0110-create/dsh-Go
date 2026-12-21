@@ -167,6 +167,7 @@ void main() {
     expect(thinking, findsOneWidget, reason: '最新一段思考在运行中留在折叠外面');
     expect(find.byType(ToolRow), findsNothing, reason: '运行中的过程已经收成一行');
     final before = tester.getBottomRight(reply).dy;
+    final liveHeight = tester.getSize(find.byType(TurnProcess)).height;
     harness.controllers['s1']!.emit(state(running: false, steps: 1));
     await tester.pump();
     expect(thinking, findsNothing, reason: '轮结束后最后一段思考也收进去');
@@ -180,7 +181,8 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'frame $frame');
       previousBottom = bottom;
     }
-    expect(previousBottom, closeTo(before, .5));
+    // 运行中的折叠条比完成后的摘要行高;结束后长出的这一段随最后一段思考一起收回。
+    expect(previousBottom, closeTo(before - (liveHeight - 32), .5));
     expect(tester.getSize(find.byType(TurnProcess)).height, 32);
     expect(find.byType(ToolRow), findsNothing);
   });
@@ -191,6 +193,7 @@ void main() {
       final expectedTop = tester.getTopLeft(find.byType(ChatList)).dy + AppSpace.sm;
       expect(find.byType(ToolRow), findsNothing, reason: '运行中已折成一行，没有可逐条点开的工具行');
       final anchoredBottom = tester.getBottomRight(reply).dy;
+      final liveHeight = tester.getSize(find.byType(TurnProcess)).height;
       harness.controllers['s1']!.emit(state(running: false, steps: steps));
       await tester.pump();
       var previousBottom = tester.getBottomRight(reply).dy;
@@ -206,11 +209,25 @@ void main() {
         expect(tester.takeException(), isNull, reason: 'frame $frame');
         previousBottom = bottom;
       }
-      expect(previousBottom, closeTo(anchoredBottom, .5));
+      expect(previousBottom, closeTo(anchoredBottom - (liveHeight - 32), .5));
       expect(tester.getSize(find.byType(TurnProcess)).height, 32);
       expect(find.byType(ToolRow), findsNothing);
     });
   }
+  testWidgets('a running fold says how many earlier steps are hidden and opens them with a current divider', (
+    tester,
+  ) async {
+    await mount(tester, steps: 2);
+    expect(find.text('展开之前 3 步'), findsOneWidget);
+    expect(find.text('思考 1 · 运行 2'), findsOneWidget);
+    expect(find.text('以下为当前'), findsNothing);
+    expect(find.byType(ToolRow), findsNothing, reason: '运行中的过程默认只留展开条和最新一步');
+    await tester.tap(find.byType(TurnProcess));
+    await pumpFrames(tester, 30);
+    expect(find.text('收起之前 3 步'), findsOneWidget);
+    expect(find.text('以下为当前'), findsOneWidget);
+    expect(find.byType(ToolRow), findsNWidgets(2));
+  });
   testWidgets('a live fold still closes as soon as the turn ends while the list is scrolled up', (tester) async {
     final harness = await mount(tester, longHistory: true);
     position(tester).jumpTo(position(tester).maxScrollExtent - 50);

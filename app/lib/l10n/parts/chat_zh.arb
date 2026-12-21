@@ -770,6 +770,23 @@
     }
   },
   "chatTurnThoughts": "{count} 段思考",
+  "chatTurnExpandEarlier": "展开之前 {count} 步",
+  "@chatTurnExpandEarlier": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTurnCollapseEarlier": "收起之前 {count} 步",
+  "@chatTurnCollapseEarlier": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTurnNowDivider": "以下为当前",
   "@chatTurnThoughts": {
     "placeholders": {
       "count": {

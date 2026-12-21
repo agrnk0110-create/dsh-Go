@@ -84,7 +84,8 @@ void main() {
       expect(folds, hasLength(2));
       expect(folds.first.live, isFalse);
       expect(folds.last.live, isTrue);
-      expect(turnProcessLabel(folds.last), '运行中 · 4 次工具调用');
+      expect(turnProcessLabel(folds.last), '展开之前 ${folds.last.rows.length} 步');
+      expect(turnProcessLabel(folds.last, open: true), '收起之前 ${folds.last.rows.length} 步');
       final second = rows.lastIndexWhere((r) => r is UserRow);
       expect(rows.indexOf(folds.first), lessThan(second));
       expect(rows.indexOf(folds.last), greaterThan(second));

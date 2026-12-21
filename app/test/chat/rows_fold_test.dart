@@ -314,7 +314,9 @@ void main() {
       );
       final live = rows.whereType<TurnProcessRow>().last;
       expect(live.live, isTrue);
-      expect(turnProcessLabel(live), startsWith('运行中 · '));
+      expect(turnProcessLabel(live), '展开之前 1 步');
+      expect(turnProcessLabel(live, open: true), '收起之前 1 步');
+      expect(turnProcessStepBreakdown(live), '运行 1');
       expect(live.rows.single, isA<ToolCallRow>());
     });
 

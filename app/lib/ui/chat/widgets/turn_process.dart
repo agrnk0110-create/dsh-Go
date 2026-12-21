@@ -10,6 +10,7 @@ import '../../../l10n/l10n.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../chat_rows.dart';
+import '../turn_summary.dart';
 import 'stream_row.dart';
 import 'tool_images.dart';
 
@@ -52,14 +53,64 @@ class TurnProcess extends StatefulWidget {
   State<TurnProcess> createState() => _TurnProcessState();
 }
 
-/// 摘要:`已完成 · 12 次工具调用 · 2 条消息`;只有几段思考时 `已完成 · 3 段思考`。
-String turnProcessLabel(TurnProcessRow row) {
+/// 摘要:完成的一轮是 `已完成 · 12 次工具调用 · 2 条消息`(只有几段思考时
+/// `已完成 · 3 段思考`);还在跑的一轮是 `展开之前 8 步` / `收起之前 8 步`。
+String turnProcessLabel(TurnProcessRow row, {bool open = false}) {
+  if (row.live) {
+    final steps = row.rows.length;
+    return open ? appL10n.chatTurnCollapseEarlier(steps) : appL10n.chatTurnExpandEarlier(steps);
+  }
   late final thoughts = row.rows.whereType<AssistantRow>().where((r) => r.item.reasoning.trim().isNotEmpty).length;
   return [
-    row.live ? appL10n.commonRunning : appL10n.commonCompleted,
+    appL10n.commonCompleted,
     if (row.toolCalls > 0) appL10n.chatTurnToolCalls(row.toolCalls),
     if (row.messages > 0) appL10n.chatTurnMessages(row.messages),
     if (row.toolCalls == 0 && row.messages == 0 && thoughts > 0) appL10n.chatTurnThoughts(thoughts),
+  ].join(' · ');
+}
+
+/// 运行中折叠条上的小字:`思考 4 · 运行 3 · 编辑 1`(只列出现过的种类)。
+String turnProcessStepBreakdown(TurnProcessRow row) {
+  var thoughts = 0;
+  final kinds = <ToolKind, int>{};
+  for (final r in row.rows) {
+    switch (r) {
+      case AssistantRow():
+        thoughts++;
+      case ToolCallRow(:final item):
+        kinds.update(toolKindOf(item), (n) => n + 1, ifAbsent: () => 1);
+      case ToolGroupRow(:final tools):
+        for (final t in tools) {
+          kinds.update(toolKindOf(t), (n) => n + 1, ifAbsent: () => 1);
+        }
+      default:
+        break;
+    }
+  }
+  String kindLabel(ToolKind kind) => switch (kind) {
+    ToolKind.command => appL10n.botsGlyphRun,
+    ToolKind.edit => appL10n.commonEdit,
+    ToolKind.read => appL10n.botsGlyphRead,
+    ToolKind.search => appL10n.botsGlyphSearch,
+    ToolKind.web => appL10n.botsGlyphOpenWeb,
+    ToolKind.agent => appL10n.botsGlyphSubagent,
+    ToolKind.todo => appL10n.botsGlyphTodo,
+    ToolKind.other => appL10n.chatTimelineToolCalls,
+  };
+  const order = [
+    ToolKind.command,
+    ToolKind.edit,
+    ToolKind.read,
+    ToolKind.search,
+    ToolKind.web,
+    ToolKind.agent,
+    ToolKind.todo,
+    ToolKind.other,
+  ];
+  return [
+    if (thoughts > 0) '${appL10n.activityThinking} $thoughts',
+    for (final kind in order)
+      if ((kinds[kind] ?? 0) > 0) '${kindLabel(kind)} ${kinds[kind]}',
   ].join(' · ');
 }
 
@@ -176,14 +227,102 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
     position.jumpTo(position.pixels - delta);
   }
 
+  /// 运行中的折叠条:框起来的「⌄ 展开之前 8 步 · 思考 4 · 运行 3 · 编辑 1」。
+  /// 点整条展开之前各步;展开后同一位置换成「⌃ 收起之前 8 步」。
+  Widget _liveHeader(BuildContext context, bool open, List<ToolImageRef> stripImages) {
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final title = turnProcessLabel(widget.row, open: open);
+    final breakdown = turnProcessStepBreakdown(widget.row);
+    return StreamRowFrame(
+      onTap: _toggle,
+      child: Semantics(
+        button: true,
+        expanded: open,
+        label: breakdown.isEmpty ? title : '$title · $breakdown',
+        excludeSemantics: true,
+        onTap: _toggle,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.06),
+            border: Border.all(color: accent.withValues(alpha: 0.25)),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              children: [
+                ExcludeSemantics(child: StreamChevron(open: open)),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(color: accent, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      if (breakdown.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            breakdown,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: theme.textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (stripImages.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  ToolImageStrip(images: stripImages),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 展开之前各步之后、当前还没收的那一步之前:「──── 以下为当前 ────」。
+  Widget _nowDivider(BuildContext context) {
+    final line = Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.7);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 2),
+      child: Row(
+        children: [
+          Expanded(child: Divider(height: 1, thickness: 1, color: line)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              appL10n.chatTurnNowDivider,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
+            ),
+          ),
+          Expanded(child: Divider(height: 1, thickness: 1, color: line)),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final label = turnProcessLabel(widget.row);
+    final label = turnProcessLabel(widget.row, open: _open);
     final rows = widget.row.rows;
     final open = _open;
     final stripImages = open ? const <ToolImageRef>[] : collectToolImageRefs(_toolsInRows(rows));
 
-    final header = StreamRowFrame(
+    final header = widget.row.live
+        ? _liveHeader(context, open, stripImages)
+        : StreamRowFrame(
       onTap: _toggle,
       child: Row(
         children: [
@@ -231,6 +370,7 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
             padding: EdgeInsets.only(top: i == 0 ? 0 : widget.gapBefore(rows[i], rows[i - 1])),
             child: widget.buildRow(rows[i]),
           ),
+        if (widget.row.live) _nowDivider(context),
       ],
     );
     if (_settling) {
