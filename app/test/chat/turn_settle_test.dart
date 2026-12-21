@@ -159,112 +159,86 @@ void main() {
     await tester.pump();
     expect(tester.getSize(find.byType(TurnProcess)).height, 32);
   });
-  testWidgets('a minimal short turn follows its actual net growth without a handoff jump', (tester) async {
+  testWidgets('a minimal live fold keeps its top fixed while the last thinking folds away', (tester) async {
     final harness = await mount(tester, steps: 1);
     final reply = find.byWidgetPredicate((w) => w is AssistantMessage && w.item.text == '最终回答');
     final expectedTop = tester.getTopLeft(find.byType(ChatList)).dy + AppSpace.sm;
-    final initialBottom = tester.getBottomRight(reply).dy;
+    final thinking = find.byWidgetPredicate((w) => w is AssistantMessage && w.item.reasoning.trim() == '思考 0');
+    expect(thinking, findsOneWidget, reason: '最新一段思考在运行中留在折叠外面');
+    expect(find.byType(ToolRow), findsNothing, reason: '运行中的过程已经收成一行');
+    final before = tester.getBottomRight(reply).dy;
     harness.controllers['s1']!.emit(state(running: false, steps: 1));
     await tester.pump();
-    expect(tester.getBottomRight(reply).dy, closeTo(initialBottom, .5));
-    var previousBottom = initialBottom;
-    var previousFootprint = tester.getSize(find.byType(TurnProcess)).height + tester.getSize(reply).height;
-    final initialFootprint = previousFootprint;
+    expect(thinking, findsNothing, reason: '轮结束后最后一段思考也收进去');
+    expect(tester.getBottomRight(reply).dy, lessThan(before - .5));
+    var previousBottom = tester.getBottomRight(reply).dy;
     for (var frame = 0; frame < 30; frame++) {
       await tester.pump(const Duration(milliseconds: 16));
-      final p = position(tester);
       final bottom = tester.getBottomRight(reply).dy;
-      final footprint = tester.getSize(find.byType(TurnProcess)).height + tester.getSize(reply).height;
-      // Here the new summary and reply actions together are taller than the
-      // old one-step process. A fixed first row must follow that net growth.
       expect(bottom, greaterThanOrEqualTo(previousBottom - .5), reason: 'frame $frame must not reverse');
-      expect(bottom - previousBottom, closeTo(footprint - previousFootprint, .5), reason: 'frame $frame');
       expect(tester.getTopLeft(find.byKey(const ValueKey('u2'))).dy, closeTo(expectedTop, .5));
-      expect(p.minScrollExtent, closeTo(p.maxScrollExtent, .01));
-      expect(p.pixels, closeTo(p.minScrollExtent, .01));
       expect(tester.takeException(), isNull, reason: 'frame $frame');
       previousBottom = bottom;
-      previousFootprint = footprint;
     }
-    expect(previousFootprint, greaterThan(initialFootprint));
-    expect(previousBottom - initialBottom, closeTo(previousFootprint - initialFootprint, .5));
+    expect(previousBottom, closeTo(before, .5));
     expect(tester.getSize(find.byType(TurnProcess)).height, 32);
     expect(find.byType(ToolRow), findsNothing);
   });
   for (final steps in [2, 15]) {
-    testWidgets('completion keeps the top fixed once short, with continuous reply motion ($steps steps)', (
-      tester,
-    ) async {
+    testWidgets('completion keeps the top fixed while reply actions reveal ($steps steps)', (tester) async {
       final harness = await mount(tester, steps: steps);
       final reply = find.byWidgetPredicate((w) => w is AssistantMessage && w.item.text == '最终回答');
-      final anchoredBottom = tester.getBottomRight(reply).dy;
       final expectedTop = tester.getTopLeft(find.byType(ChatList)).dy + AppSpace.sm;
+      expect(find.byType(ToolRow), findsNothing, reason: '运行中已折成一行，没有可逐条点开的工具行');
+      final anchoredBottom = tester.getBottomRight(reply).dy;
       harness.controllers['s1']!.emit(state(running: false, steps: steps));
       await tester.pump();
-      var previousHeight = tester.getSize(find.byType(TurnProcess)).height;
       var previousBottom = tester.getBottomRight(reply).dy;
-      expect(previousBottom, closeTo(anchoredBottom, .5), reason: 'The handoff must not insert a header-sized jump.');
-      var previousFootprint = previousHeight + tester.getSize(reply).height;
-      var previousShort = position(tester).maxScrollExtent - position(tester).minScrollExtent < .01;
-      var longFrames = previousShort ? 0 : 1;
-      var shortFrames = previousShort ? 1 : 0;
-      final trace = <String>[];
+      expect(previousBottom, lessThan(anchoredBottom), reason: '结束后最后一段思考收进摘要');
       for (var frame = 0; frame < 30; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
         final p = position(tester);
-        final height = tester.getSize(find.byType(TurnProcess)).height;
         final bottom = tester.getBottomRight(reply).dy;
-        final short = p.maxScrollExtent - p.minScrollExtent < .01;
-        final heightDelta = height - previousHeight;
-        final footprint = height + tester.getSize(reply).height;
-        final footprintDelta = footprint - previousFootprint;
-        final bottomDelta = bottom - previousBottom;
-        expect(heightDelta, lessThanOrEqualTo(.5), reason: 'frame $frame');
-        expect(bottomDelta, lessThanOrEqualTo(.5), reason: 'frame $frame must not move back down');
-        // Include the reply actions that grow during the same handoff. At the
-        // boundary only the unconsumed part of the total reduction moves the
-        // reply; it cannot jump farther than that reduction.
-        expect(footprintDelta, lessThanOrEqualTo(.5));
-        expect(bottomDelta, greaterThanOrEqualTo(footprintDelta - .5), reason: 'frame $frame has a jump');
-        if (short) {
-          shortFrames++;
-          expect(tester.getTopLeft(find.byKey(const ValueKey('u2'))).dy, closeTo(expectedTop, .5));
-          if (previousShort) expect(bottomDelta, closeTo(footprintDelta, .5), reason: 'frame $frame');
-        } else {
-          longFrames++;
-          expect(bottom, closeTo(anchoredBottom, .5));
-        }
-        expect(p.pixels, closeTo(p.maxScrollExtent, .5));
+        expect(bottom, greaterThanOrEqualTo(previousBottom - .5), reason: 'frame $frame must not reverse');
+        expect(tester.getTopLeft(find.byKey(const ValueKey('u2'))).dy, closeTo(expectedTop, .5));
+        expect(p.minScrollExtent, closeTo(p.maxScrollExtent, .01));
+        expect(p.pixels, closeTo(p.minScrollExtent, .01));
         expect(tester.takeException(), isNull, reason: 'frame $frame');
-        trace.add('$frame,${height.toStringAsFixed(3)},${bottom.toStringAsFixed(3)},$short');
-        previousHeight = height;
-        previousFootprint = footprint;
         previousBottom = bottom;
-        previousShort = short;
       }
-      debugPrint('P1b settle $steps: frame,height,replyBottom,short\n${trace.join('\n')}');
-      expect(shortFrames, greaterThan(2));
-      if (steps == 15) expect(longFrames, greaterThan(0));
-      if (steps == 2) expect(longFrames, 0);
-      expect(previousHeight, 32);
+      expect(previousBottom, closeTo(anchoredBottom, .5));
+      expect(tester.getSize(find.byType(TurnProcess)).height, 32);
       expect(find.byType(ToolRow), findsNothing);
     });
   }
-  testWidgets('a turn folds as soon as it ends, even while the list is scrolled up', (tester) async {
-    final harness = await mount(tester);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 450));
+  testWidgets('a live fold still closes as soon as the turn ends while the list is scrolled up', (tester) async {
+    final harness = await mount(tester, longHistory: true);
+    position(tester).jumpTo(position(tester).maxScrollExtent - 50);
     await pumpFrames(tester, 5);
-    expect(find.byType(ToolRow), findsWidgets);
-    harness.controllers['s1']!.emit(state(running: false));
-    await pumpFrames(tester, 10);
-    position(tester).jumpTo(position(tester).maxScrollExtent);
-    await pumpFrames(tester, 5);
+    final p = position(tester);
+    expect(p.pixels, lessThan(p.maxScrollExtent - 10), reason: '往上翻过了，不再贴底');
     expect(find.byType(TurnProcess), findsOneWidget);
     expect(find.byType(ToolRow), findsNothing);
+    final at = p.pixels;
+    harness.controllers['s1']!.emit(state(running: false, longHistory: true));
+    await pumpFrames(tester, 10);
+    expect(find.byType(TurnProcess), findsOneWidget);
+    expect(find.byType(ToolRow), findsNothing);
+    expect(position(tester).pixels, closeTo(at, .5), reason: '收尾不打断正在看的位置');
   });
   testWidgets('a tool detail opened during the turn closes when the turn folds', (tester) async {
     final harness = await mount(tester);
+    await tester.tap(find.byType(TurnProcess));
+    await pumpFrames(tester, 30);
+    final position = tester.state<ScrollableState>(
+      find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first,
+    ).position;
+    if (position.pixels < position.maxScrollExtent - 1) {
+      position.jumpTo(position.maxScrollExtent);
+      await pumpFrames(tester, 5);
+    }
     final last = find.byWidgetPredicate((w) => w is ToolRow && w.item.callId == 't14');
+    expect(last, findsOneWidget, reason: '展开后能看到折进去的步骤');
     await tester.tap(find.descendant(of: last, matching: find.text('运行')));
     await pumpFrames(tester, 5);
     expect(find.byType(ToolDetail), findsOneWidget);
@@ -272,6 +246,7 @@ void main() {
     await pumpFrames(tester, 25);
     expect(find.byType(TurnProcess), findsOneWidget);
     expect(find.byType(ToolDetail), findsNothing);
+    expect(tester.getSize(find.byType(TurnProcess)).height, 32, reason: '轮结束后手动展开的过程也收起');
   });
   testWidgets('reduced motion settles immediately without a residual animation', (tester) async {
     final harness = await mount(tester, reduced: true);

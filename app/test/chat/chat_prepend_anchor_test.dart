@@ -13,6 +13,22 @@ import 'turn_settle_test.dart' show state;
 
 enum _Head { prompt, tool, assistant, mergedTools, toolOnlyPage }
 
+/// 一段显眼的长正文:现在运行中的过程会收起,画面要够长才滚得动 ——
+/// 这些用例测的是加载更早历史时可见文字的位置不动。
+ChatItem _filler(int seq) => assistant(
+  seq,
+  List.generate(
+    14,
+    (i) => 'Background note $i: ${'the answer stays readable while older history loads. ' * 2}',
+  ).join('\n\n'),
+);
+
+List<ChatItem> _tall(Iterable<ChatItem> items) {
+  final list = [...items];
+  list.insert(list.length - 1, _filler(80));
+  return list;
+}
+
 ToolChatItem _oldTool(int seq) =>
     ToolChatItem(callId: 'previous-$seq', name: 'bash', arguments: '{}', status: ToolStatus.succeeded, seq: seq);
 
@@ -38,7 +54,7 @@ ChatState _snapshot({
           user(i, 'Earlier $i ${'text ' * 10}'),
       if (head == _Head.tool || head == _Head.mergedTools) _oldTool(0),
       if (head == _Head.assistant) assistant(2, 'Opening text'),
-      ...head == _Head.assistant ? current.items.skip(1) : current.items,
+      ..._tall(head == _Head.assistant ? current.items.skip(1) : current.items),
     ],
   );
 }
@@ -154,6 +170,7 @@ ChatState _transcriptSnapshot(ChatTranscript transcript, {bool reasoningHead = f
       ToolChatItem(callId: 'current-$i', name: 'bash', arguments: '{}', status: ToolStatus.succeeded, seq: 202 + i * 3),
       assistant(203 + i * 3, '', reasoning: 'Thinking $i'),
     ],
+    _filler(280),
     assistant(300, 'Final reply'),
   ],
 );
@@ -214,8 +231,9 @@ void main() {
             await pumpFrames(tester, 30);
             expect(p.extentAfter, greaterThan(100));
             expect(harness.controllers['s1']!.loadOlderCalls, greaterThan(0));
+            // 运行中的过程会把较早的思考收起来:最新的思考行还露在外面。
             final reading = reasoningHead
-                ? find.textContaining('Current process reasoning', findRichText: true)
+                ? find.textContaining('Thinking 14', findRichText: true)
                 : find.text('问题', findRichText: true);
             final before = _visibleTop(tester, reading);
 
@@ -236,7 +254,10 @@ void main() {
             expect(next.commands, isEmpty);
             final nextRows = deriveRows(items: next.items, turns: next.turns, running: true, foldTurns: true);
             expect(nextRows.first, stablePrefix ? isA<UserRow>() : isA<TurnProcessRow>());
-            expect(nextRows.whereType<TurnProcessRow>(), hasLength(1));
+            final folds = nextRows.whereType<TurnProcessRow>().toList();
+            expect(folds, hasLength(2));
+            expect(folds.first.live, isFalse, reason: 'the older turn folded after it ended');
+            expect(folds.last.live, isTrue, reason: 'the running turn is folded live');
             expect(nextRows.whereType<TurnFootnoteRow>(), hasLength(1));
             harness.controllers['s1']!.emit(next);
             await _expectHeld(tester, before, reading: reading);

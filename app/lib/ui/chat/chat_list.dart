@@ -412,7 +412,13 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       _settling.clear();
     } else if (_pinned && previous != null && !previous.loading && !identical(previous.turns, s.turns)) {
       // 只在眼前这一轮结束时平滑收起；冷打开、加载历史和往上翻时直接收起。
-      _settling.addAll(_turnsSettling(previous.turns, s.turns));
+      // 运行中已折成一行的那一轮没有「全开→收起」可演:它的最后一段思考
+      // 直接在原地收进摘要,不再走 settle 的旧动画。
+      final liveKeys = {
+        for (final row in _rows)
+          if (row is TurnProcessRow && row.live) row.key,
+      };
+      _settling.addAll(_turnsSettling(previous.turns, s.turns).where((key) => !liveKeys.contains(key)));
     }
     final changed = !identical(s, previous);
     final cwd = ref.read(chatProvider(widget.sessionId).notifier).header?.cwd;

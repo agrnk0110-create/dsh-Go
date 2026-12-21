@@ -77,13 +77,19 @@ void main() {
       expect(rows.whereType<TurnProcessRow>(), isEmpty);
     });
 
-    test('the running turn stays open; the finished one before it folds', () {
+    test('the finished turn folds; the running one keeps only its newest step', () {
       final s = runInfoState();
       final rows = deriveRows(items: s.items, turns: s.turns, running: true, foldTurns: true);
-      expect(rows.whereType<TurnProcessRow>(), hasLength(1));
+      final folds = rows.whereType<TurnProcessRow>().toList();
+      expect(folds, hasLength(2));
+      expect(folds.first.live, isFalse);
+      expect(folds.last.live, isTrue);
+      expect(turnProcessLabel(folds.last), '运行中 · 4 次工具调用');
       final second = rows.lastIndexWhere((r) => r is UserRow);
-      expect(rows.indexWhere((r) => r is TurnProcessRow), lessThan(second));
+      expect(rows.indexOf(folds.first), lessThan(second));
+      expect(rows.indexOf(folds.last), greaterThan(second));
       expect(rows.skip(second).whereType<ToolCallRow>(), isNotEmpty);
+      expect(rows.skip(second).whereType<AssistantRow>(), isNotEmpty);
     });
   });
 

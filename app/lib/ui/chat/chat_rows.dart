@@ -145,7 +145,14 @@ final class ArtifactCardRow extends ChatRow {
 /// 运行中插话把一轮切成几片时,每一片各收一行:插话之前的片 [cut] 是那条
 /// 插话的 seq,最后一片(带最终回答和脚注)[cut] 为 null。
 final class TurnProcessRow extends ChatRow {
-  const TurnProcessRow(this.trace, this.rows, {required this.toolCalls, required this.messages, this.cut});
+  const TurnProcessRow(
+    this.trace,
+    this.rows, {
+    required this.toolCalls,
+    required this.messages,
+    this.cut,
+    this.live = false,
+  });
   final TurnTrace trace;
   final List<ChatRow> rows;
 
@@ -157,6 +164,9 @@ final class TurnProcessRow extends ChatRow {
 
   /// 这一片结束在哪条插话(用户消息的 seq);一轮的最后一片为 null。
   final int? cut;
+
+  /// 这一轮还在跑:老的过程已经收好,最新一条和正文留在外面。
+  final bool live;
 
   /// 最后一片沿用 `tp<轮起点>`(列表的收起动画、展开状态都按它认);
   /// 插话之前的片再带上插话的 seq,各片互不相串。
@@ -403,6 +413,52 @@ List<ChatRow> deriveRows({
     return keptAnswer == null ? null : start + 1 + keptAnswer;
   }
 
+  /// 还在跑的轮:老的过程先收成一行"运行中 · …",最新一条过程行、最后
+  /// 一段思考、已经写出的正文和带原生卡片的调用留在外面(和 [fold] 不同,
+  /// 正文不跟着思考一起收)。摘要行沿用 `tp<轮起点>`,轮结束时原地换成
+  /// "已完成"。
+  void foldLive(TurnTrace trace) {
+    final start = pieceStart!;
+    final end = pieceEnd;
+    var lastProcess = -1;
+    int? lastThinking;
+    var count = 0;
+    for (var i = start; i < end; i++) {
+      final row = rows[i];
+      if (!_liveFoldable(row)) continue;
+      lastProcess = i;
+      count++;
+      if (row is AssistantRow) lastThinking = i;
+    }
+    if (count < 2) return;
+
+    final process = <ChatRow>[];
+    var toolCalls = 0;
+    var first = -1;
+    for (var i = start; i < end; i++) {
+      final row = rows[i];
+      if (!_liveFoldable(row) || i == lastProcess || i == lastThinking) continue;
+      if (first < 0) first = i;
+      process.add(row);
+      if (row is ToolCallRow) toolCalls++;
+      if (row is ToolGroupRow) toolCalls += row.tools.length;
+    }
+    if (first < 0) return;
+
+    final replacement = <ChatRow>[];
+    for (var i = start; i < end; i++) {
+      if (i == first) {
+        replacement.add(
+          TurnProcessRow(trace, List.unmodifiable(process), toolCalls: toolCalls, messages: 0, live: true),
+        );
+      }
+      if (_liveFoldable(rows[i]) && i != lastProcess && i != lastThinking) continue;
+      replacement.add(rows[i]);
+    }
+    rows.replaceRange(start, end, replacement);
+    pieceEnd = start + replacement.length;
+  }
+
   /// 收尾当前这一片。[cut] 为 null:这一轮到这里结束(不知道属于哪一轮的
   /// 内容也按结束算),挂脚注、接改动卡和 [artifactsBefore] 之前结束的轮的
   /// 产物卡(null = 剩下的全部);否则是插话 [cut] 把这一轮切开的地方,
@@ -514,6 +570,8 @@ List<ChatRow> deriveRows({
   }
   if (running) {
     flushTools(live: true);
+    final liveTurn = turn;
+    if (foldTurns && liveTurn != null && liveTurn.running && pieceStart != null) foldLive(liveTurn);
   } else {
     close();
   }
@@ -536,6 +594,15 @@ List<ChatRow> deriveRows({
   }
   return rows;
 }
+
+/// 运行中的轮里可以折进摘要行的那种过程行。
+bool _liveFoldable(ChatRow row) => switch (row) {
+  AssistantRow(:final item) => item.text.trim().isEmpty,
+  ToolCallRow(:final item, :final card) => card == ToolCardPlacement.inline && !hasToolCard(item),
+  ToolGroupRow() => true,
+  NoticeRowData() => true,
+  _ => false,
+};
 
 /// 回答自己的思考收进过程行:拆成只有思考的一条和只有正文的一条。
 (AssistantChatItem, AssistantChatItem) _splitReasoning(AssistantChatItem item) => (

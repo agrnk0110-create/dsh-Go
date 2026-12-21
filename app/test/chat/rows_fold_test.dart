@@ -297,7 +297,25 @@ void main() {
         running: true,
         foldTurns: true,
       );
-      expect(_types(rows), [UserRow, TurnProcessRow, AssistantRow, ChangeCardRow, ToolCallRow, ToolCallRow]);
+      expect(_types(rows), [UserRow, TurnProcessRow, AssistantRow, ChangeCardRow, TurnProcessRow, ToolCallRow]);
+      final liveFold = rows[4] as TurnProcessRow;
+      expect(liveFold.live, isTrue);
+      expect(liveFold.toolCalls, 1);
+      expect((rows[5] as ToolCallRow).item.callId, 'check');
+      expect(_calls(rows.skip(4).toList()), ['job', 'check']);
+    });
+
+    test('a running turn folds its older steps, keeping the latest one and its thinking', () {
+      final rows = deriveRows(
+        items: items.sublist(0, 6),
+        turns: [_trace(0, 5), _running(6)],
+        running: true,
+        foldTurns: true,
+      );
+      final live = rows.whereType<TurnProcessRow>().last;
+      expect(live.live, isTrue);
+      expect(turnProcessLabel(live), startsWith('运行中 · '));
+      expect(live.rows.single, isA<ToolCallRow>());
     });
 
     test('a stopped turn after a folded one stays open', () {

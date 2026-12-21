@@ -56,7 +56,7 @@ class TurnProcess extends StatefulWidget {
 String turnProcessLabel(TurnProcessRow row) {
   late final thoughts = row.rows.whereType<AssistantRow>().where((r) => r.item.reasoning.trim().isNotEmpty).length;
   return [
-    appL10n.commonCompleted,
+    row.live ? appL10n.commonRunning : appL10n.commonCompleted,
     if (row.toolCalls > 0) appL10n.chatTurnToolCalls(row.toolCalls),
     if (row.messages > 0) appL10n.chatTurnMessages(row.messages),
     if (row.toolCalls == 0 && row.messages == 0 && thoughts > 0) appL10n.chatTurnThoughts(thoughts),
@@ -125,6 +125,17 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
   }
 
   @override
+  void didUpdateWidget(TurnProcess oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 运行中被手动展开的过程:轮一结束仍按旧契约收回摘要(展开的细节/
+    // 工具详情随之关掉)。运行中本来就折着的没有可收的,保持不动。
+    if (oldWidget.row.live && !widget.row.live && _reveal.value > 0) {
+      _held = 0;
+      _reveal.value = 0;
+    }
+  }
+
+  @override
   void dispose() {
     _fade.dispose();
     _factor.dispose();
@@ -185,7 +196,13 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
               onTap: _toggle,
               child: Row(
                 children: [
-                  StreamLead(child: Icon(AppIcons.completed, size: 18, color: DshColors.of(context).textTertiary)),
+                  StreamLead(
+                    child: Icon(
+                      widget.row.live ? AppIcons.running : AppIcons.completed,
+                      size: 18,
+                      color: DshColors.of(context).textTertiary,
+                    ),
+                  ),
                   const SizedBox(width: StreamRow.gap),
                   Expanded(
                     child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: StreamRow.label(context)),
