@@ -179,7 +179,7 @@ class _Harness {
   }
 }
 
-Future<void> flush() => Future<void>.delayed(const Duration(milliseconds: 60));
+Future<void> flush() => Future<void>.delayed(const Duration(milliseconds: 150));
 void trace(String scenario, Object value) => debugPrint('P12 ${jsonEncode({'scenario': scenario, 'value': value})}');
 
 class _Runtime extends LocalRuntimeController {
@@ -320,7 +320,7 @@ void main() {
               .running(a, inbox: [_item('queued', 'queued text')])
               .then<void>((_) => prepared = true, onError: (Object error) => setupError = error);
           await tester.binding.delayed(Duration.zero);
-          await tester.binding.delayed(const Duration(milliseconds: 60));
+          await tester.binding.delayed(const Duration(milliseconds: 100));
           expect(publications, 1);
           expect(h.state.controlReady, isTrue);
           expect(h.state.running, isFalse);
@@ -329,7 +329,7 @@ void main() {
           expect(await h.chat.cancel(), isEmpty);
           expect(a.wire.calls, isEmpty);
 
-          await tester.binding.delayed(const Duration(milliseconds: 60));
+          await tester.binding.delayed(const Duration(milliseconds: 120));
           await preparing;
           expect(h.state.running, isTrue);
           final cancel = h.chat.cancel();
@@ -352,7 +352,7 @@ void main() {
         createTimer: (self, parent, zone, duration, callback) {
           // The snapshot arrives normally; only its following running status
           // is published after the old fixture's fixed 60ms wait.
-          if (duration == const Duration(milliseconds: 32) && ++publications == 1) {
+          if (duration == const Duration(milliseconds: 100) && ++publications == 1) {
             duration = const Duration(milliseconds: 120);
           }
           return parent.createTimer(zone, duration, callback);
@@ -682,7 +682,7 @@ void main() {
     await entry('pet-session');
     b.running('pet-session');
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump(const Duration(milliseconds: 100));
     final cancel = h.c.read(chatProvider('pet-session').notifier).cancel();
     expect(b.wire.cancels, hasLength(1));
     expect(a.wire.calls, isEmpty);
@@ -717,7 +717,7 @@ void main() {
         expect(a.watched, ['S']);
         a.running('S');
         await tester.pump(Duration.zero);
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
         expect(h.state.running, isTrue);
         expect(h.state.syncing, isFalse);
         late Future<List<PendingPrompt>> oldCancel;
@@ -736,7 +736,7 @@ void main() {
         // Deliver the asynchronous status first, then advance its publication
         // timer. A watched stream alone does not mean cancel() can run yet.
         await tester.pump(Duration.zero);
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
         expect(h.state.running, isTrue, reason: 'The replacement status must publish before cancel');
         expect(h.state.syncing, isFalse);
         final newCancel = h.chat.cancel();

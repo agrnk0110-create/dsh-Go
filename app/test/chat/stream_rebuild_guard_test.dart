@@ -327,7 +327,7 @@ void main() {
     final counts = await _count(() async {
       for (var delta = 0; delta < _deltas; delta++) {
         g.chunk(TextDeltaChunk(0, ' 第$delta段'));
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
       }
     });
     expect(tester.takeException(), isNull);
@@ -368,7 +368,7 @@ void main() {
     await g.unmount(tester);
   });
 
-  testWidgets('a long live draft publishes on the slower window', (tester) async {
+  testWidgets('a live draft publishes on the 100 ms window', (tester) async {
     final g = _Guard();
     addTearDown(g.dispose);
     await g.mount(tester);
@@ -380,28 +380,28 @@ void main() {
     String draft() => g.state.items.whereType<AssistantChatItem>().last.text;
     expect(draft(), '开始');
 
-    // A short draft still publishes on the 32 ms window.
+    // Every draft — short or long — waits for the one 100 ms window.
     g.chunk(const TextDeltaChunk(0, '短'));
-    await tester.pump(const Duration(milliseconds: 32));
+    await tester.pump(const Duration(milliseconds: 99));
+    expect(draft(), '开始', reason: 'the window is 100 ms');
+    await tester.pump(const Duration(milliseconds: 1));
     expect(draft(), '开始短');
 
-    // Past 2000 characters the draft waits for the 100 ms window.
     g.chunk(TextDeltaChunk(0, '字' * 2000));
-    await tester.pump(const Duration(milliseconds: 32));
-    expect(draft(), '开始短', reason: 'a long draft must not publish on the short window');
-    await tester.pump(const Duration(milliseconds: 68));
+    await tester.pump(const Duration(milliseconds: 99));
+    expect(draft(), '开始短');
+    await tester.pump(const Duration(milliseconds: 1));
     expect(draft().length, 2003);
 
-    // Still long: the next delta again waits the full window.
     g.chunk(const TextDeltaChunk(0, '续'));
-    await tester.pump(const Duration(milliseconds: 32));
+    await tester.pump(const Duration(milliseconds: 99));
     expect(draft().length, 2003);
-    await tester.pump(const Duration(milliseconds: 68));
+    await tester.pump(const Duration(milliseconds: 1));
     expect(draft().endsWith('续'), isTrue);
     await g.unmount(tester);
   });
 
-  testWidgets('long reasoning takes the slower window too', (tester) async {
+  testWidgets('reasoning publishes on the same 100 ms window', (tester) async {
     final g = _Guard();
     addTearDown(g.dispose);
     await g.mount(tester);
@@ -413,9 +413,9 @@ void main() {
     expect(g.state.items.whereType<AssistantChatItem>().last.reasoning, '想');
 
     g.chunk(ReasoningDeltaChunk(0, '思' * 2000));
-    await tester.pump(const Duration(milliseconds: 32));
+    await tester.pump(const Duration(milliseconds: 99));
     expect(g.state.items.whereType<AssistantChatItem>().last.reasoning, '想');
-    await tester.pump(const Duration(milliseconds: 68));
+    await tester.pump(const Duration(milliseconds: 1));
     expect(g.state.items.whereType<AssistantChatItem>().last.reasoning.length, 2001);
     await g.unmount(tester);
   });
@@ -449,7 +449,7 @@ void main() {
     try {
       for (var i = 0; i < _deltas; i++) {
         g.chunk(const TextDeltaChunk(0, '字'));
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
       }
     } finally {
       debugOnRebuildDirtyWidget = previous;
@@ -480,7 +480,7 @@ void main() {
     expect(stable.active, isFalse);
     for (var i = 0; i < 3; i++) {
       g.chunk(const TextDeltaChunk(1, '字'));
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(tester.widget<ThinkingPill>(pill), same(stable));
     }
     expect(g.state.items.whereType<AssistantChatItem>().last.text, '答字字字');
@@ -502,7 +502,7 @@ void main() {
     final counts = await _count(() async {
       for (var delta = 0; delta < _deltas; delta++) {
         g.chunk(TextDeltaChunk(0, ' 第$delta段'));
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
       }
     });
     debugPrint(
@@ -546,7 +546,7 @@ void main() {
     try {
       for (var i = 0; i < _deltas; i++) {
         g.chunk(const TextDeltaChunk(0, '字'));
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
       }
     } finally {
       debugOnRebuildDirtyWidget = previous;
@@ -595,7 +595,7 @@ void main() {
     var previous = active.widget;
     for (var i = 0; i < _deltas; i++) {
       g.chunk(const TextDeltaChunk(0, '字'));
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(forwardChild(tool), same(completed));
       expect(completed.widget, same(fixed));
       expect(active.widget, isNot(same(previous)));
@@ -621,7 +621,7 @@ void main() {
     final counts = await _count(() async {
       for (var delta = 0; delta < _deltas; delta++) {
         g.chunk(ToolCallDeltaChunk(1, id: 'c5', argumentsDelta: ' dir$delta'));
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
       }
     });
     expect(tester.takeException(), isNull);
@@ -661,7 +661,7 @@ void main() {
     try {
       for (var i = 0; i < _deltas; i++) {
         g.chunk(ToolCallDeltaChunk(1, id: 'c5', argumentsDelta: 'final x$i = $i;'));
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
       }
     } finally {
       debugOnRebuildDirtyWidget = previous;
@@ -670,7 +670,7 @@ void main() {
     expect(tester.element(frame), same(element));
     expect(builds, 0);
     g.chunk(const ToolCallDeltaChunk(1, id: 'c5', argumentsDelta: '","file_path":"b.dart"}'));
-    await tester.pump(const Duration(milliseconds: 32));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(find.descendant(of: frame, matching: find.text('b.dart')), findsOneWidget);
     await g.unmount(tester);
   });
@@ -692,13 +692,13 @@ void main() {
     modes.clear();
     for (var delta = 0; delta < _deltas; delta++) {
       g.chunk(TextDeltaChunk(0, ' 第$delta段'));
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
     }
     debugPrint('[GUARD] text stream, deltas=$_deltas: media paths worked out ${media.length} times');
     expect(media, isEmpty, reason: 'media comes with a result, a log event');
     // The log still moves them.
     g.log('permission/preset', {'preset': 'danger-full-access'});
-    await tester.pump(const Duration(milliseconds: 40));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(modes.map((m) => m.preset), ['danger-full-access']);
     expect(media, hasLength(1));
     g.dispose();

@@ -1278,41 +1278,19 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
-  /// The streaming publication window: about one 30 Hz frame, so a short reply
-  /// still reads as continuous.
-  static const streamPublishWindow = Duration(milliseconds: 32);
+  /// The streaming publication window: ten publications per second, still
+  /// far above reading speed. On a phone every publication lays the live
+  /// draft out again; at 30 Hz that was a third of the frame budget spent on
+  /// text the next delta immediately invalidated.
+  static const streamPublishWindow = Duration(milliseconds: 100);
 
-  /// A live draft longer than this costs more to lay out than a frame. At
-  /// 30 Hz the UI thread would spend all its time publishing text the next
-  /// delta immediately invalidates.
-  static const streamLongDraftChars = 2000;
-
-  /// The slower window for a long draft: 10 publications per second, still
-  /// far above reading speed.
-  static const streamPublishWindowLong = Duration(milliseconds: 100);
-
-  /// Coalesces streaming updates to roughly one rebuild per frame, or per
-  /// [streamPublishWindowLong] while the draft being written is long.
+  /// Coalesces streaming updates to one rebuild per [streamPublishWindow].
   void _schedule() {
     _dirty = true;
-    _flush ??= Timer(_streamPublishWindow, () {
+    _flush ??= Timer(streamPublishWindow, () {
       _flush = null;
       if (_dirty) _publish();
     });
-  }
-
-  /// How long the next publication waits. Only the live draft — the one row a
-  /// delta rebuilds — decides: a long reply's text + reasoning, or a tool
-  /// call's streaming arguments.
-  Duration get _streamPublishWindow {
-    final items = _transcript.items;
-    if (items.isEmpty) return streamPublishWindow;
-    final chars = switch (items.last) {
-      AssistantChatItem(:final text, :final reasoning, streaming: true) => text.length + reasoning.length,
-      ToolChatItem(:final arguments, status: ToolStatus.streaming) => arguments.length,
-      _ => 0,
-    };
-    return chars >= streamLongDraftChars ? streamPublishWindowLong : streamPublishWindow;
   }
 
   void _publish({bool freshSnapshot = false}) {

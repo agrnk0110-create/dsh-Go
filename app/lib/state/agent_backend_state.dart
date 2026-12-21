@@ -476,7 +476,7 @@ class AgentChatController extends Notifier<AgentChatView> {
   final _transcript = AgentTranscript();
   final _toasts = StreamController<String>.broadcast();
   /// Coalescing window for pure streaming deltas, matching [ChatController].
-  static const _streamBatchWindow = Duration(milliseconds: 32);
+  static const _streamBatchWindow = Duration(milliseconds: 100);
 
   AgentChannel? _channel;
   StreamSubscription<AgentChannelPush>? _pushes;

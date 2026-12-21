@@ -138,7 +138,7 @@ void main() {
 
   ChatController chat() => container.read(chatProvider('s1').notifier);
   ChatState state() => container.read(chatProvider('s1'));
-  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
+  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 150));
 
   Future<void> waitForChat(bool Function(ChatState) ready) async {
     final completed = Completer<void>();
@@ -186,7 +186,7 @@ void main() {
 
   Future<void> inTestClock(WidgetTester tester) async {
     // Build the event subscription inside this test's fake clock, so the
-    // normal 32ms publish timer is advanced by pump, never a wall wait.
+    // normal 100ms publish timer is advanced by pump, never a wall wait.
     container.dispose();
     await client.events.close();
     client = _FakeClient();
@@ -489,7 +489,7 @@ void main() {
         }),
       );
       client.events.add(const SessionStatusEvent('s1', true));
-      await tester.pump(const Duration(milliseconds: 40));
+      await tester.pump(const Duration(milliseconds: 100));
       unawaited(container.read(chatProvider('s1').notifier).cancel());
       await tester.pump();
       expect(sub.read().stopping, isTrue);
@@ -895,7 +895,7 @@ void main() {
           final start = event('turn/start', {'turn': 1});
           client.events.add(SessionLogEvent.fromJson(start));
           await tester.pump();
-          await tester.pump(const Duration(milliseconds: 32));
+          await tester.pump(const Duration(milliseconds: 100));
           expect(state().running, isTrue);
           for (var i = 0; i < 13; i++) {
             expect(await chat().send('steer $i', mode: SendMode.steer), isTrue);
@@ -943,7 +943,7 @@ void main() {
             }
           }
           await tester.pump();
-          await tester.pump(const Duration(milliseconds: 32));
+          await tester.pump(const Duration(milliseconds: 100));
           expect(state().items.whereType<UserChatItem>().map((item) => item.requestId), ids);
           expect(state().pending.map((prompt) => prompt.requestId), [unclaimed]);
           expect(state().pending.single.failed, isFalse);
@@ -974,7 +974,7 @@ void main() {
         }),
       );
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(await chat().send('read', attachments: [file]), isTrue);
       expect(client.uploads, ['notes.md']);
       expect(client.prompts, hasLength(1));
@@ -991,7 +991,7 @@ void main() {
       client.promptError = null;
       client.events.add(const SessionStatusEvent('s1', true));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       client.receiptResult = Completer<FileReceipt>();
       final retry = chat().send('read', attachments: [file], mode: SendMode.interrupt);
       await tester.pump();
@@ -1005,7 +1005,7 @@ void main() {
         }),
       );
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       client.receiptResult!.complete(const FileReceipt('late', FileAttachment()));
       expect(await retry, isTrue);
       expect(client.cancels, 0);
@@ -1028,7 +1028,7 @@ void main() {
         }),
       );
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(state().items.whereType<UserChatItem>().single.requestId, id);
       expect(await chat().send('read', attachments: [file]), isTrue);
       expect(client.uploads, ['notes.md']);
@@ -1056,14 +1056,14 @@ void main() {
         }),
       );
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(state().items.whereType<UserChatItem>().single.requestId, id);
       expect(await chat().send('retry accepted input'), isTrue);
       expect(client.prompts.map((prompt) => prompt.requestId), [id, id]);
       // The real Host's idempotent response does not append a second echo.
       client.events.add(const SessionStatusEvent('s1', false));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(state().pending, isEmpty);
     });
 
@@ -1075,7 +1075,7 @@ void main() {
       );
       emit('turn/start', {'turn': 1});
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(await chat().send('captured steer', mode: SendMode.steer), isTrue);
       final id = client.prompts.single.requestId!;
       final input = msg('captured', 'captured steer', id);
@@ -1086,13 +1086,13 @@ void main() {
         'inserted': [input],
       });
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       final captured = state().pending.single;
       expect(captured.inboxId, 'captured');
       emit('agent/inbox/spliced', {'target': 'next-step', 'start': 0, 'removedCount': 1, 'inserted': <Object?>[]});
       emit('user/message', input);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(state().pending, isEmpty);
       client.gone.add('captured');
       expect(await chat().sendNow(captured), isEmpty);
@@ -1507,7 +1507,7 @@ void main() {
             expect(bubble('插话一').inboxId, 'i-插话一');
             final sending = sendNowAfterStop(bubble('插话一'));
             await tester.pump();
-            await tester.pump(const Duration(milliseconds: 32));
+            await tester.pump(const Duration(milliseconds: 100));
             expect(await sending, isEmpty);
             expect(client.calls, ['remove:i-插话一', 'cancel', 'remove:i-排队', 'prompt:steer:插话一', 'prompt:queue:排队']);
           } finally {
@@ -1518,7 +1518,7 @@ void main() {
           createTimer: (self, parent, zone, duration, callback) {
             // Running is published normally; only the following inbox batch
             // arrives after the old fixture's fixed 60ms wait has elapsed.
-            if (duration == const Duration(milliseconds: 32) && ++publishes == 2) {
+            if (duration == const Duration(milliseconds: 100) && ++publishes == 2) {
               duration = const Duration(milliseconds: 120);
             }
             return parent.createTimer(zone, duration, callback);
@@ -1672,13 +1672,13 @@ void main() {
       try {
         final ready = waiting(['用中文']);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 32));
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
         final ids = await ready;
         final sending = chat().sendNow(bubble('用中文'));
         await tester.pump();
         splice('next-step', removed: 1, canceled: true);
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
         expect(state().stopping, isTrue);
 
         await tester.pump(const Duration(seconds: 10));
@@ -1722,7 +1722,7 @@ void main() {
       await inTestClock(tester);
       Future<void> publish() async {
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 100));
       }
 
       client.events.add(const SessionStatusEvent('s1', true));
