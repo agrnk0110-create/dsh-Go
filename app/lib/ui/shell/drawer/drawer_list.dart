@@ -57,6 +57,7 @@ class DrawerConversationList extends ConsumerWidget {
     final l10n = context.l10n;
     final blocks = watchDrawerBlocks(ref, now: now);
     if (blocks == null) return const SizedBox.shrink();
+    final workspaceNames = ref.watch(drawerWorkspaceNamesProvider);
     final selecting = !readOnly && ref.watch(drawerSelectionProvider.select((s) => s != null));
     final filter = ref.watch(drawerFilterProvider);
     final current = ref.watch(currentSessionProvider);
@@ -84,6 +85,7 @@ class DrawerConversationList extends ConsumerWidget {
         key: ValueKey('session-${rowId(id)}'),
         builder: (context, ref, _) => SessionTile(
           title: title,
+          workspace: workspaceNames[id],
           running: s.running,
           current: id == current || rowId(id) == currentGroup,
           pending: readOnly ? null : pending[id],

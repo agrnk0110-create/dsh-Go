@@ -16,10 +16,13 @@ import '../sessions_drawer.dart' show sessionSelectionColor;
 /// most: what it waits for (待确认 / 待回答), a breathing dot while it works,
 /// or a quiet dot when it moved on since it was last seen. In multi-select a
 /// check slides in before the title.
+///
+/// In 全部对话 a faint [workspace] name follows the title, before that marker.
 class SessionTile extends StatelessWidget {
   const SessionTile({
     super.key,
     required this.title,
+    this.workspace,
     required this.running,
     required this.current,
     required this.onTap,
@@ -33,6 +36,9 @@ class SessionTile extends StatelessWidget {
   });
 
   final String title;
+
+  /// The conversation's workspace name in 全部对话; null under a workspace.
+  final String? workspace;
   final bool running;
 
   /// The open conversation (soft fill; ignored while selecting).
@@ -70,6 +76,7 @@ class SessionTile extends StatelessWidget {
     final colors = DshColors.of(context);
     final shape = Squircle.border(AppShape.md);
     final highlighted = selecting ? selected : current;
+    final workspace = this.workspace;
     final Widget? marker = switch ((pending, running, unread)) {
       (final PendingKind kind, _, _) => Text(
         kind.label,
@@ -82,6 +89,7 @@ class SessionTile extends StatelessWidget {
     };
     final label = [
       title,
+      ?workspace,
       ?pending?.label,
       if (pending == null && running) l10n.shellCurrentlyRunning,
       if (pending == null && !running && unread) l10n.shellUnread,
@@ -143,6 +151,25 @@ class SessionTile extends StatelessWidget {
                       child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                   ),
+                  if (workspace != null) ...[
+                    const SizedBox(width: 7),
+                    ConstrainedBox(
+                      key: const ValueKey('workspace-name'),
+                      constraints: const BoxConstraints(maxWidth: 96),
+                      child: Text(
+                        workspace,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.textTertiary,
+                          fontSize: 11,
+                          height: 1.45,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (pinned) ...[
                     const SizedBox(width: 8),
                     Icon(AppIcons.pinActive, size: 14, color: colors.textTertiary),
@@ -153,7 +180,11 @@ class SessionTile extends StatelessWidget {
                         Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
                     child: marker == null
                         ? const SizedBox.shrink(key: ValueKey('none'))
-                        : Padding(key: marker.key, padding: const EdgeInsets.only(left: 10), child: marker),
+                        : Padding(
+                            key: marker.key,
+                            padding: EdgeInsets.only(left: workspace == null ? 10 : 7),
+                            child: marker,
+                          ),
                   ),
                 ],
               ),

@@ -701,6 +701,21 @@ final drawerScopeProvider = Provider<DrawerScope?>((ref) {
   return result;
 });
 
+/// Workspace names for the labels beside conversation titles in 全部对话.
+/// A selected workspace already supplies its own context, so it has none.
+final drawerWorkspaceNamesProvider = Provider<Map<String, String>>((ref) {
+  final scope = ref.watch(drawerScopeProvider);
+  if (scope == null || scope.scoped) return const {};
+  final names = <String, String>{};
+  for (final workspace in ref.watch(workspacesProvider).workspaces) {
+    final name = workspaceTitle(workspace);
+    for (final id in workspace.sessionIds) {
+      names.putIfAbsent(id, () => name);
+    }
+  }
+  return names;
+});
+
 /// The reply-version index is local to the current host.
 final drawerReplyVersionsProvider = Provider<ReplyVersionsState?>((ref) {
   final versions = ref.watch(replyVersionsProvider).value;
