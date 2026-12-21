@@ -198,7 +198,8 @@ void main() {
       final chip = tester.getRect(find.byType(MentionChip));
       final field = tester.getRect(find.byType(TextField));
       expect(chip.height, lessThan(field.height));
-      expect(chip.center.dy, moreOrLessEquals(field.center.dy, epsilon: 1.5));
+      // One line sits on the capsule's centre line, like the placeholder and the keys.
+      expect(chip.center.dy, moreOrLessEquals(empty.center.dy, epsilon: 1.5));
     });
 
     testWidgets('hardware backspace removes the whole chip', (tester) async {

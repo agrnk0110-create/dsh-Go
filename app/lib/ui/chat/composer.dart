@@ -279,18 +279,42 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     }
   }
 
+  /// A draft that fits on one line at the open width can still wrap at the
+  /// narrower rest width. Once a collapse has settled, look again so it opens
+  /// back up instead of sitting in a two-line rest layout.
+  void _openStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && widget.controller.text.isNotEmpty) _scheduleMeasure();
+  }
+
   /// Whether the draft wraps past one line if laid out at the collapsed single-row width.
   /// Must run post-frame so `RenderEditable` already holds the latest text and inline chips.
   bool _draftWrapsOnOneRow() {
     final rest = _restWidth;
     if (rest == null || rest <= 0 || widget.maxLines <= 1) return false;
+    if (widget.controller.text.isEmpty) return false;
     final box = _fieldKey.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.attached) return false;
-    final line = MediaQuery.textScalerOf(context).scale(_fontSize) * _lineHeight;
-    final textPad = math.max(4.0, (_keySize - line) / 2);
-    final singleLine = line + 2 * textPad;
-    final height = box.getDryLayout(BoxConstraints.tightFor(width: rest)).height;
-    return height > singleLine + line * 0.5;
+    final editable = _renderEditableIn(box);
+    if (editable == null || !editable.attached || !editable.hasSize) return false;
+    // The height-based probe could not tell one line from two once `minLines` went to 2
+    // (the field is always two lines tall), so ask the laid-out editor where the last
+    // line starts instead.
+    final lastLine = editable.getLineAtOffset(TextPosition(offset: widget.controller.text.length));
+    return lastLine.start > 0;
+  }
+
+  static RenderEditable? _renderEditableIn(RenderObject root) {
+    RenderEditable? found;
+    void visit(RenderObject node) {
+      if (found != null) return;
+      if (node is RenderEditable) {
+        found = node;
+        return;
+      }
+      node.visitChildren(visit);
+    }
+    visit(root);
+    return found;
   }
 
   void _scheduleMeasure({bool fromDraft = false}) {
@@ -456,6 +480,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     widget.controller.addListener(_draftChanged);
     widget.voice?.onMessage = _voiceMessage;
     widget.focusNode?.addListener(_focusChanged);
+    _openController.addStatusListener(_openStatusChanged);
   }
 
   @override
@@ -507,6 +532,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     widget.controller.removeListener(_draftChanged);
     _draftEmpty.dispose();
     widget.focusNode?.removeListener(_focusChanged);
+    _openController.removeStatusListener(_openStatusChanged);
     _footerFade.dispose();
     _open.dispose();
     _openController.dispose();
@@ -767,6 +793,9 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
             final row = _ComposerRows(
               open: _open,
               onRestWidthChanged: _onRestWidthChanged,
+              // At rest the single text line rides the centre line with the keys:
+              // half a line below its top-aligned place. It eases up as the row opens.
+              restTextShift: line / 2,
               // A new line grows the glass here: opening is its own motion, with no
               // second one chasing it.
               text: SmoothSize(
@@ -968,12 +997,14 @@ class _ComposerGlass extends StatelessWidget {
 ///                                      (+) (footer)      (key)
 /// ```
 ///
-/// It lays out rather than rebuilds on every step, and the keys travel with the bottom
-/// edge, so they slide down as the text takes the width.
+/// It lays out rather than rebuilds on every step. At rest the text line and the keys
+/// share the capsule's centre line; as the row opens the text eases up to the top and
+/// the keys slide down to the bottom row.
 class _ComposerRows extends MultiChildRenderObjectWidget {
   _ComposerRows({
     required this.open,
     this.onRestWidthChanged,
+    this.restTextShift = 0,
     required Widget text,
     required Widget leading,
     required Widget footer,
@@ -983,14 +1014,19 @@ class _ComposerRows extends MultiChildRenderObjectWidget {
   final Animation<double> open;
   final ValueChanged<double>? onRestWidthChanged;
 
+  /// How far the text drops at rest so its single line sits on the centre line.
+  final double restTextShift;
+
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderComposerRows(open, onRestWidthChanged);
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderComposerRows(open, onRestWidthChanged, restTextShift);
 
   @override
   void updateRenderObject(BuildContext context, _RenderComposerRows renderObject) {
     renderObject
       ..open = open
-      ..onRestWidthChanged = onRestWidthChanged;
+      ..onRestWidthChanged = onRestWidthChanged
+      ..restTextShift = restTextShift;
   }
 }
 
@@ -1000,9 +1036,16 @@ class _RenderComposerRows extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _ComposerRowsParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _ComposerRowsParentData> {
-  _RenderComposerRows(this._open, this.onRestWidthChanged);
+  _RenderComposerRows(this._open, this.onRestWidthChanged, this._restTextShift);
 
   ValueChanged<double>? onRestWidthChanged;
+
+  double _restTextShift;
+  set restTextShift(double value) {
+    if (value == _restTextShift) return;
+    _restTextShift = value;
+    markNeedsLayout();
+  }
 
   /// Beside the text, on one row.
   static const _gap = 8.0;
@@ -1084,9 +1127,17 @@ class _RenderComposerRows extends RenderBox
     final restX = leading.size.width > 0 ? leading.size.width + _gap : 0.0;
     final keys = math.max(math.max(leading.size.height, trailing.size.height), footer.size.height);
     final restTop = math.max(0.0, math.max(text.size.height, keys) - text.size.height);
-    place(text, ui.lerpDouble(restX, _inset, t)!, ui.lerpDouble(restTop, 0, t)!);
-    // On one centre line, whatever their heights.
-    double centred(RenderBox child) => size.height - keys + (keys - child.size.height) / 2;
+    place(
+      text,
+      ui.lerpDouble(restX, _inset, t)!,
+      ui.lerpDouble(restTop, 0, t)! + ui.lerpDouble(_restTextShift, 0, t)!,
+    );
+    // On one centre line, whatever their heights; the bottom row once open.
+    double centred(RenderBox child) {
+      final centred = (size.height - child.size.height) / 2;
+      final bottom = size.height - keys + (keys - child.size.height) / 2;
+      return ui.lerpDouble(centred, bottom, t)!;
+    }
     place(leading, 0, centred(leading));
     place(footer, leading.size.width + _rowGap, centred(footer));
     place(trailing, size.width - trailing.size.width, centred(trailing));

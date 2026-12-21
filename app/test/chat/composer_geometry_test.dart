@@ -1,10 +1,11 @@
 // The composer's round keys sit in its capsule like a pill's end caps: on one
-// line, the gap above, below and beside each key is the same, and the + on
-// the left mirrors the send key on the right. Taller (multi-line) input keeps
-// the keys at the bottom with the same bottom and side gaps. With voice, the
-// mic takes the send key's place on an empty draft, and while dictating the
-// ✕ takes the +'s: all four are the same 36 circle in the same two seats. A new
-// line grows the capsule from its bottom edge, and a pinned list follows it.
+// line the text and the keys share the capsule's centre line, the side gaps are
+// even, and the + on the left mirrors the send key on the right. Taller
+// (multi-line) input moves the text to the top and keeps the keys on the bottom
+// row with the same bottom and side gaps. With voice, the mic takes the send
+// key's place on an empty draft, and while dictating the ✕ takes the +'s: all
+// four are the same 36 circle in the same two seats. A new line grows the
+// capsule from its bottom edge, and a pinned list follows it.
 
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
@@ -82,7 +83,7 @@ Rect _round(WidgetTester tester, IconData icon) =>
 Rect _cancel(WidgetTester tester) =>
     tester.getRect(find.ancestor(of: find.byIcon(AppIcons.close), matching: find.byType(Container)).first);
 
-/// The two keys sit like end caps: same size, same gap to every edge.
+/// The two keys sit like end caps: same size, same side gap, on the centre line.
 void _expectEndCaps(WidgetTester tester, Rect left, Rect right) {
   final capsule = _capsule(tester);
   final side = left.left - capsule.left;
@@ -90,7 +91,7 @@ void _expectEndCaps(WidgetTester tester, Rect left, Rect right) {
   expect(right.size, left.size);
   expect(capsule.right - right.right, moreOrLessEquals(side, epsilon: 0.5));
   for (final key in [left, right]) {
-    expect(capsule.bottom - key.bottom, moreOrLessEquals(side, epsilon: 0.5));
+    expect(key.center.dy, moreOrLessEquals(capsule.center.dy, epsilon: 0.5));
   }
 }
 
@@ -152,17 +153,22 @@ void main() {
   });
 
   for (final scale in [1.0, 1.3]) {
-    testWidgets('one line: equal gaps all round, + mirrors send (text ×$scale)', (tester) async {
+    testWidgets('one line: text and keys share the centre line, + mirrors send (text ×$scale)', (tester) async {
       await _pump(tester, textScale: scale);
       final capsule = _capsule(tester);
       final plus = _plus(tester);
       final send = _send(tester);
       final side = plus.left - capsule.left;
+      expect(side, moreOrLessEquals(6, epsilon: 0.5));
       expect(capsule.right - send.right, moreOrLessEquals(side, epsilon: 0.5));
       for (final key in [plus, send]) {
-        expect(key.top - capsule.top, moreOrLessEquals(side, epsilon: 0.5));
-        expect(capsule.bottom - key.bottom, moreOrLessEquals(side, epsilon: 0.5));
+        expect(key.center.dy, moreOrLessEquals(capsule.center.dy, epsilon: 0.5));
+        expect(key.top - capsule.top, moreOrLessEquals(capsule.bottom - key.bottom, epsilon: 0.5));
       }
+      // The first text line is centred too, not pinned to the top edge.
+      final editable = tester.state<EditableTextState>(find.byType(EditableText)).renderEditable;
+      final caret = editable.getLocalRectForCaret(const TextPosition(offset: 0));
+      expect(editable.localToGlobal(caret.center).dy, moreOrLessEquals(capsule.center.dy, epsilon: 0.5));
     });
   }
 
@@ -185,7 +191,7 @@ void main() {
     expect(capsule.bottom - send.bottom, moreOrLessEquals(side, epsilon: 0.5));
   });
 
-  testWidgets('a new line grows the capsule; the keys and the bottom edge stay put', (tester) async {
+  testWidgets('a new line grows the capsule down; the keys settle on the bottom row', (tester) async {
     final input = await _pump(tester);
     final one = _capsule(tester);
     final key = _plus(tester);
@@ -198,13 +204,13 @@ void main() {
     final growing = _capsule(tester);
     expect(growing.height, greaterThan(one.height));
     expect(growing.bottom, one.bottom);
-    expect(_plus(tester), key);
 
-    await tester.pump(const Duration(milliseconds: 81));
+    await tester.pumpAndSettle();
     final two = _capsule(tester);
     expect(two.height, greaterThan(growing.height));
     expect(two.bottom, one.bottom);
-    expect(_plus(tester), key);
+    expect(_plus(tester).top, greaterThan(key.top));
+    expect(two.bottom - _plus(tester).bottom, moreOrLessEquals(6, epsilon: 0.5));
 
     // Fewer lines: the same way back.
     input.text = '第一行';
@@ -213,7 +219,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     expect(_capsule(tester).height, lessThan(two.height));
     expect(_capsule(tester).height, greaterThan(one.height));
-    await tester.pump(const Duration(milliseconds: 81));
+    await tester.pumpAndSettle();
     expect(_capsule(tester), one);
   });
 
@@ -225,6 +231,23 @@ void main() {
     input.text = '第一行\n第二行';
     await tester.pump();
     expect(find.byType(AnimatedSize), findsNothing);
+    expect(_capsule(tester).height, greaterThan(one.height));
+  });
+
+  testWidgets('a draft that only wraps at the rest width opens back up after a collapse', (tester) async {
+    final input = await _pump(tester);
+    final one = _capsule(tester);
+    // 20 full-width glyphs: two lines at the rest width, one line at the open width.
+    input.text = '字' * 20;
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(_capsule(tester).height, greaterThan(one.height));
+
+    // Editing re-measures at the open width: it collapses there, and the rest
+    // width (which the collapse itself reveals) wraps the text again.
+    input.text = '字' * 21;
+    await tester.pump();
+    await tester.pumpAndSettle();
     expect(_capsule(tester).height, greaterThan(one.height));
   });
 
