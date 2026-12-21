@@ -125,10 +125,30 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).decoration!.hintText, '给 DSH 发消息…');
     final key = find.ancestor(of: find.byIcon(AppIcons.stopGenerating), matching: find.byType(AnimatedContainer)).first;
     final decoration = tester.widget<AnimatedContainer>(key).decoration! as BoxDecoration;
-    final colors = Theme.of(tester.element(find.byType(Composer))).colorScheme;
-    expect(decoration.color, colors.onSurface.withValues(alpha: 0.06));
+    // The built-in theme's keys are bare line icons: quiet means no fill at all.
+    expect(decoration.color, Colors.transparent);
     await tester.tap(find.byIcon(AppIcons.stopGenerating));
     expect(stops, 1);
+  });
+
+  testWidgets('the built-in composer is flat paper with bare line-icon keys', (tester) async {
+    await _pump(tester);
+    final glass = tester.widget<GlassSurface>(
+      find.ancestor(of: find.byType(TextField), matching: find.byType(GlassSurface)).first,
+    );
+    final style = glass.style!;
+    final scheme = Theme.of(tester.element(find.byType(Composer))).colorScheme;
+    expect(style.fill, scheme.surfaceContainerLowest);
+    expect(style.fallbackFill, scheme.surfaceContainerLowest);
+    expect(style.blurSigma, 0);
+    expect(style.rim, Colors.transparent);
+    expect(style.hairlineWidth, 1);
+
+    final plus = tester.widget<Container>(
+      find.ancestor(of: find.byIcon(AppIcons.add), matching: find.byType(Container)).first,
+    );
+    final decoration = plus.decoration! as BoxDecoration;
+    expect(decoration.color, Colors.transparent);
   });
 
   for (final scale in [1.0, 1.3]) {

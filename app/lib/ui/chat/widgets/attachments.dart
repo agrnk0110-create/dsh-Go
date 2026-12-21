@@ -61,8 +61,18 @@ class _AttachButtonState extends State<AttachButton> {
     final expand = widget.onExpand;
     final canAttach = widget.onPressed != null;
     final enabled = canAttach || expand != null;
-    final keyShape = DshThemeStyle.of(context).keyShape;
-    final fill = _armed ? scheme.primaryContainer : scheme.onSurface.withValues(alpha: 0.06);
+    final themeStyle = DshThemeStyle.of(context);
+    final keyShape = themeStyle.keyShape;
+    // The built-in theme keeps its keys bare: the ＋ is just a line icon.
+    final minimal = themeStyle.pack == null;
+    final fill = _armed
+        ? scheme.primaryContainer
+        : minimal
+        ? Colors.transparent
+        : scheme.onSurface.withValues(alpha: 0.06);
+    final iconColor = _armed
+        ? scheme.onPrimaryContainer
+        : (minimal ? scheme.onSurfaceVariant : scheme.onSurface).withValues(alpha: canAttach ? 1 : 0.38);
     final key = InkResponse(
       onTap: widget.onPressed == null
           ? null
@@ -81,8 +91,8 @@ class _AttachButtonState extends State<AttachButton> {
               : ShapeDecoration(color: fill, shape: keyShape),
           child: Icon(
             _armed ? AppIcons.scrollToTop : AppIcons.add,
-            size: 22,
-            color: _armed ? scheme.onPrimaryContainer : scheme.onSurface.withValues(alpha: canAttach ? 1 : 0.38),
+            size: minimal ? 21 : 22,
+            color: iconColor,
           ),
         ),
       ),

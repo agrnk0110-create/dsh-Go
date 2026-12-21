@@ -866,23 +866,30 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 
 /// The composer's glass. With [open], its corners tighten as the composer opens, from
 /// the capsule into a rounded rectangle.
+///
+/// The built-in theme uses the 「C1 · 极简」 look: an opaque paper fill, one thin
+/// hairline that warms to the accent while the composer is open, no blur and
+/// no top rim — just a single soft shadow under the capsule. Theme packs keep
+/// their own composer material.
 class _ComposerGlass extends StatelessWidget {
   const _ComposerGlass({required this.open, required this.child});
 
   final Animation<double> open;
   final Widget child;
 
-  static const _opened = BorderRadius.all(Radius.circular(AppShape.lg));
+  static const _minimalClosed = BorderRadius.all(Radius.circular(29));
+  static const _minimalOpened = BorderRadius.all(Radius.circular(22));
 
   @override
   Widget build(BuildContext context) {
     final open = this.open;
     final themeStyle = DshThemeStyle.of(context);
     final closedRadius = themeStyle.pack == null
-        ? AppShape.radiusXl
+        ? _minimalClosed
         : BorderRadius.all(Radius.circular(themeStyle.composerRadius));
-    final openedRadius = themeStyle.pack == null ? _opened : themeStyle.scaledBorderRadius(AppShape.lg);
+    final openedRadius = themeStyle.pack == null ? _minimalOpened : themeStyle.scaledBorderRadius(AppShape.lg);
     final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final GlassStyle? variantStyle = switch (themeStyle.components.composerStyle) {
       ThemeComposerStyle.floatingGlass => null,
       ThemeComposerStyle.solidPaper => GlassStyle(
@@ -910,11 +917,42 @@ class _ComposerGlass extends StatelessWidget {
             fallbackFill: fill == null ? null : Color.alphaBlend(fill, scheme.surface),
             hairline: border,
           );
+    final minimal = themeStyle.pack == null;
+    final closedHairline = scheme.primary.withValues(alpha: dark ? 0.28 : 0.18);
+    final openedHairline = scheme.primary.withValues(alpha: dark ? 0.50 : 0.30);
+    final minimalStyle = GlassStyle(
+      fill: dark ? scheme.surfaceContainerLow : scheme.surfaceContainerLowest,
+      fallbackFill: dark ? scheme.surfaceContainerLow : scheme.surfaceContainerLowest,
+      hairline: closedHairline,
+      hairlineWidth: 1.0,
+      rim: Colors.transparent,
+      shadows: dark
+          ? const [
+              BoxShadow(color: Color(0x80000000), blurRadius: 24, spreadRadius: -16, offset: Offset(0, 10)),
+              BoxShadow(color: Color(0x4D000000), blurRadius: 6, spreadRadius: -4, offset: Offset(0, 2)),
+            ]
+          : [
+              BoxShadow(
+                color: scheme.shadow.withValues(alpha: 0.20),
+                blurRadius: 24,
+                spreadRadius: -16,
+                offset: const Offset(0, 10),
+              ),
+              BoxShadow(
+                color: scheme.shadow.withValues(alpha: 0.08),
+                blurRadius: 6,
+                spreadRadius: -4,
+                offset: const Offset(0, 2),
+              ),
+            ],
+    );
     return AnimatedBuilder(
       animation: open,
       builder: (context, child) => GlassSurface(
         tier: GlassTier.chrome,
-        style: overrideStyle,
+        style: minimal
+            ? minimalStyle.copyWith(hairline: Color.lerp(closedHairline, openedHairline, open.value))
+            : overrideStyle,
         borderRadius: BorderRadius.lerp(closedRadius, openedRadius, open.value),
         child: child,
       ),
@@ -1141,6 +1179,7 @@ class _SendButtonState extends State<_SendButton> {
     final enabled = widget.enabled && !widget.busy;
     final mode = widget.mode;
     final themeStyle = DshThemeStyle.of(context);
+    final minimal = themeStyle.pack == null;
     final sendStyle = themeStyle.components.sendButtonStyle;
     final inkMic = mode == _KeyMode.mic && sendStyle == ThemeSendButtonStyle.ink;
     final tonalKey = sendStyle == ThemeSendButtonStyle.tonal;
@@ -1150,7 +1189,7 @@ class _SendButtonState extends State<_SendButton> {
     final bg = inkMic
         ? colors.onSurface
         : mic
-        ? colors.onSurface.withValues(alpha: 0.06)
+        ? (minimal ? Colors.transparent : colors.onSurface.withValues(alpha: 0.06))
         : active
         ? (themeStyle.sendButton ??
               (outlinedKey
@@ -1162,7 +1201,7 @@ class _SendButtonState extends State<_SendButton> {
     final fg = inkMic
         ? colors.surface
         : mic
-        ? colors.onSurface
+        ? (minimal ? colors.onSurfaceVariant : colors.onSurface)
         : active
         ? (themeStyle.onSendButton ??
               (outlinedKey
