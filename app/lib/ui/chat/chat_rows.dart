@@ -417,7 +417,7 @@ List<ChatRow> deriveRows({
   /// 一段思考、已经写出的正文和带原生卡片的调用留在外面(和 [fold] 不同,
   /// 正文不跟着思考一起收)。摘要行沿用 `tp<轮起点>`,轮结束时原地换成
   /// "已完成"。
-  void foldLive(TurnTrace trace) {
+  void foldLive(TurnTrace trace, {int? cut}) {
     final start = pieceStart!;
     final end = pieceEnd;
     var lastProcess = -1;
@@ -449,7 +449,7 @@ List<ChatRow> deriveRows({
     for (var i = start; i < end; i++) {
       if (i == first) {
         replacement.add(
-          TurnProcessRow(trace, List.unmodifiable(process), toolCalls: toolCalls, messages: 0, live: true),
+          TurnProcessRow(trace, List.unmodifiable(process), toolCalls: toolCalls, messages: 0, live: true, cut: cut),
         );
       }
       if (_liveFoldable(rows[i]) && i != lastProcess && i != lastThinking) continue;
@@ -469,8 +469,15 @@ List<ChatRow> deriveRows({
     final trace = turn;
     final done = trace != null && !trace.running && trace.endSeq != null ? trace : null;
     var index = lastText;
-    if (foldTurns && done != null && pieceStart != null && (compactTools || (done.endReason?.isCompleted ?? false))) {
-      index = fold(done, index, cut: cut);
+    if (foldTurns && pieceStart != null) {
+      if (done != null) {
+        if (compactTools || (done.endReason?.isCompleted ?? false)) index = fold(done, index, cut: cut);
+      } else if (!last && trace != null && trace.running) {
+        // 运行中插话:插话前那一片也要保持折好的样子(只留最新过程/思考),
+        // 否则一插话,之前折好的过程就全部摊开还收不回去。
+        foldLive(trace, cut: cut);
+        index = null;
+      }
     }
     final footnote = last ? done : null;
     if (index != null) {

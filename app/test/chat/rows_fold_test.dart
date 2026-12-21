@@ -212,13 +212,44 @@ void main() {
       expect(_types(rows), [UserRow, AssistantRow, UserRow, TurnProcessRow, AssistantRow]);
     });
 
-    test('while it runs nothing folds; it folds once it completes', () {
+    test('a steer while it runs leaves the earlier piece folded, not laid open', () {
       final live = deriveRows(items: steered.sublist(0, 7), turns: [_running(0)], running: true, foldTurns: true);
-      expect(live.whereType<TurnProcessRow>(), isEmpty);
+      expect(_types(live), [UserRow, AssistantRow, TurnProcessRow, ToolCallRow, UserRow, AssistantRow, ToolCallRow]);
+      final before = live[2] as TurnProcessRow;
+      expect(before.live, isTrue);
+      expect(before.cut, 6);
+      expect(before.key, 'tp0@6');
+      expect(before.toolCalls, 1);
       expect(_calls(live), ['search', 'fetch', 'run']);
+      _expectSane(live);
 
       final done = deriveRows(items: steered, turns: [_trace(0, 12)], foldTurns: true);
       expect(done.whereType<TurnProcessRow>(), hasLength(2));
+    });
+
+    test('a steer mid-run folds both pieces and keeps only the latest step open', () {
+      final items = <ChatItem>[
+        user(1, 'q'),
+        for (var i = 0; i < 6; i++) ...[
+          assistant(2 + i, '', reasoning: 'think $i'),
+          _tool(2 + i, 'a$i'),
+        ],
+        user(20, '顺便…'),
+        for (var i = 0; i < 6; i++) ...[
+          assistant(21 + i, '', reasoning: 'after $i'),
+          _tool(21 + i, 'b$i'),
+        ],
+        assistant(30, '回答中…'),
+      ];
+      final live = deriveRows(items: items, turns: [_running(0)], running: true, foldTurns: true);
+      final folds = live.whereType<TurnProcessRow>().toList();
+      expect(folds.map((f) => f.key), ['tp0@20', 'tp0']);
+      expect(folds.every((f) => f.live), isTrue);
+      expect(folds.map((f) => f.toolCalls), [5, 5]);
+      expect(_calls(live), [for (var i = 0; i < 6; i++) 'a$i', for (var i = 0; i < 6; i++) 'b$i']);
+      _expectSane(live);
+      // 插话前：最新思考与最新一步还留在摘要外；插话后只留最新一条。
+      expect(live.whereType<AssistantRow>().map((r) => r.item.reasoning).where((r) => r.isNotEmpty), ['think 5', 'after 5']);
     });
 
     for (final reason in ['aborted', 'error']) {
