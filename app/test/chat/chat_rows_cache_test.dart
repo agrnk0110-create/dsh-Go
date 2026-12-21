@@ -422,4 +422,43 @@ void main() {
       expect(identical(snap1[i], snap0[i]), isTrue);
     }
   });
+
+  test('a step start inside a running turn keeps the row projection', () {
+    final transcript = ChatTranscript();
+    var seq = 1;
+    void event(String type, Map<String, Object?> data) {
+      transcript.apply(
+        parseFollowFrame('s', {
+          'type': 'event',
+          'event': {'seq': seq++, 'time': 1792900000000, 'type': type, 'data': data},
+        }),
+      );
+    }
+
+    event('turn/start', {'turn': 1});
+    final items = [user(1, 'Question'), assistant(3, 'Draft', streaming: true)];
+    ChatState state() => ChatState(items: items, running: true, turns: transcript.turns);
+
+    final cache = ChatRowsCache();
+    final first = cache.update(state(), foldTurns: true);
+    final derived = debugDeriveRowsCount;
+
+    // A step start makes a new running TurnTrace (it now owns a span) but the
+    // turn's number, seq bounds and running state are unchanged.
+    event('step/start', {'turn': 1, 'step': 1});
+    expect(transcript.turns.single.spans, isNotEmpty);
+    final second = cache.update(state(), foldTurns: true);
+    expect(debugDeriveRowsCount, derived, reason: 'only the turn trace detail grew; rows did not');
+    expect(identical(second, first), isTrue);
+    expect(cache.unchangedPrefix, first.length);
+
+    // Ending the turn changes what the fold shows, so it must derive again.
+    event('turn/end', {
+      'turn': 1,
+      'reason': {'kind': 'completed'},
+    });
+    final third = cache.update(state(), foldTurns: true);
+    expect(debugDeriveRowsCount, derived + 1);
+    expect(identical(third, first), isFalse);
+  });
 }

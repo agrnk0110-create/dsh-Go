@@ -48,7 +48,7 @@ class ChatRowsCache {
         listEquals(state.pending, previous.pending) &&
         setEquals(state.autoAnswered, previous.autoAnswered) &&
         listEquals(state.commands, previous.commands) &&
-        listEquals(state.turns, previous.turns)) {
+        _sameTurnRows(state.turns, previous.turns)) {
       reused = _reuseTail(previous.items, state.items, running: state.running);
     }
     _state = state;
@@ -75,6 +75,31 @@ class ChatRowsCache {
       _index = {for (var i = 0; i < _rows.length; i++) _rows[i].key: i};
     }
     return _rows;
+  }
+
+  /// [deriveRows] reads a turn only through its number, its seq bounds, whether
+  /// it is running and whether it ended completed. Spans, usage and timing
+  /// feed the trajectory sheet (which reads the current turns) and the
+  /// finished-turn footnote (rebuilt when the turn ends, as its endSeq and
+  /// running state change). Comparing the whole trace would throw the row
+  /// projection away for every `step/start` and every usage tick inside a
+  /// running turn — the active trace is a new object each time the log grows.
+  static bool _sameTurnRows(List<TurnTrace> a, List<TurnTrace> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final before = a[i];
+      final after = b[i];
+      if (identical(before, after)) continue;
+      if (before.turn != after.turn ||
+          before.startSeq != after.startSeq ||
+          before.endSeq != after.endSeq ||
+          before.running != after.running ||
+          (before.endReason?.isCompleted ?? false) != (after.endReason?.isCompleted ?? false)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   List<ChatRow>? _reuseTail(List<ChatItem> previous, List<ChatItem> items, {required bool running}) {

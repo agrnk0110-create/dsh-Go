@@ -348,6 +348,26 @@ void main() {
     await streamText(tester);
   });
 
+  testWidgets('a step start inside the running turn does not derive the rows again', (tester) async {
+    final g = _Guard();
+    addTearDown(g.dispose);
+    await g.mount(tester);
+    g.snapshot();
+    await g.settle(tester);
+    g.startStream();
+    g.chunk(const TextDeltaChunk(0, '开始'));
+    await g.settle(tester);
+    final counts = await _count(() async {
+      g.log('step/start', {'turn': 4, 'step': 3});
+      await g.settle(tester);
+    });
+    debugPrint('[GUARD] step start: derivations=${counts.derivations} done=${counts.done} live=${counts.live}');
+    expect(counts.derivations, 0, reason: 'a step start changes only the running turn trace detail');
+    expect(counts.done, 0, reason: 'rows already built must keep their widgets');
+    expect(tester.takeException(), isNull);
+    await g.unmount(tester);
+  });
+
   testWidgets('a long live draft publishes on the slower window', (tester) async {
     final g = _Guard();
     addTearDown(g.dispose);
