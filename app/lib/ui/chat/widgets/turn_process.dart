@@ -36,12 +36,24 @@ class TurnProcess extends StatefulWidget {
     required this.buildRow,
     required this.gapBefore,
     this.settle = false,
+    this.onOpenChanged,
+    this.collapse,
+    this.headKey,
   });
 
   final TurnProcessRow row;
 
   /// 这一轮刚在眼前结束:先按展开的样子出现,再收成摘要。
   final bool settle;
+
+  /// 展开 / 收起后告诉列表:它靠这个决定输入区上方那颗「收起」胶囊的显隐。
+  final ValueChanged<bool>? onOpenChanged;
+
+  /// 底部「收起」胶囊发来的收起信号(变化即收;只对运行中的这条有效)。
+  final Listenable? collapse;
+
+  /// 列表量摘要条位置用(滚出屏顶后才浮出「收起」胶囊)。
+  final Key? headKey;
 
   /// 展开后每一行怎么画(就是列表自己的行)。
   final Widget Function(ChatRow row) buildRow;
@@ -154,6 +166,12 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
   bool get _open => _reveal.status == AnimationStatus.forward || _reveal.status == AnimationStatus.completed;
 
   @override
+  void initState() {
+    super.initState();
+    widget.collapse?.addListener(_collapseRequest);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reveal.duration = AppMotion.of(context, _settling ? AppMotion.standard : AppMotion.collapse);
@@ -178,16 +196,22 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
   @override
   void didUpdateWidget(TurnProcess oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.collapse != widget.collapse) {
+      oldWidget.collapse?.removeListener(_collapseRequest);
+      widget.collapse?.addListener(_collapseRequest);
+    }
     // 运行中被手动展开的过程:轮一结束仍按旧契约收回摘要(展开的细节/
     // 工具详情随之关掉)。运行中本来就折着的没有可收的,保持不动。
     if (oldWidget.row.live && !widget.row.live && _reveal.value > 0) {
       _held = 0;
       _reveal.value = 0;
+      oldWidget.onOpenChanged?.call(false);
     }
   }
 
   @override
   void dispose() {
+    widget.collapse?.removeListener(_collapseRequest);
     _fade.dispose();
     _factor.dispose();
     _reveal.dispose();
@@ -201,6 +225,15 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
       _reveal.forward();
     }
     setState(() {});
+    widget.onOpenChanged?.call(_open);
+  }
+
+  /// 输入区上方胶囊上的「收起」:和点顶上那条「收起之前 N 步」一样。
+  void _collapseRequest() {
+    if (!_open) return;
+    _reveal.reverse();
+    setState(() {});
+    widget.onOpenChanged?.call(false);
   }
 
   /// 动画的每一帧(布局之前):在往上长的那段里,把长出来的高度从滚动
@@ -235,6 +268,7 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
     final title = turnProcessLabel(widget.row, open: open);
     final breakdown = turnProcessStepBreakdown(widget.row);
     return StreamRowFrame(
+      key: widget.headKey,
       onTap: _toggle,
       child: Semantics(
         button: true,

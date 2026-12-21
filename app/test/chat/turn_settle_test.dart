@@ -224,7 +224,7 @@ void main() {
     expect(find.byType(ToolRow), findsNothing, reason: '运行中的过程默认只留展开条和最新一步');
     await tester.tap(find.byType(TurnProcess));
     await pumpFrames(tester, 30);
-    expect(find.text('收起之前 3 步'), findsOneWidget);
+    expect(find.text('收起之前 3 步'), findsWidgets);
     expect(find.text('以下为当前'), findsOneWidget);
     expect(find.byType(ToolRow), findsNWidgets(2));
   });
@@ -264,6 +264,49 @@ void main() {
     expect(find.byType(TurnProcess), findsOneWidget);
     expect(find.byType(ToolDetail), findsNothing);
     expect(tester.getSize(find.byType(TurnProcess)).height, 32, reason: '轮结束后手动展开的过程也收起');
+  });
+  testWidgets('an expanded live process floats a collapse capsule once its header is out of view', (tester) async {
+    await mount(tester, steps: 15);
+    bool shown() {
+      final cue = find.byKey(const ValueKey('fold-cue'));
+      if (cue.evaluate().isEmpty) return false;
+      return tester.widget<AnimatedOpacity>(find.descendant(of: cue, matching: find.byType(AnimatedOpacity)).first).opacity ==
+          1;
+    }
+
+    expect(find.byKey(const ValueKey('fold-cue')), findsNothing);
+    await tester.tap(find.byType(TurnProcess));
+    await pumpFrames(tester, 30);
+    expect(find.textContaining('收起之前'), findsWidgets);
+    expect(shown(), isFalse, reason: '摘要条还在屏上:点顶上那条就够了');
+    position(tester).jumpTo(position(tester).maxScrollExtent);
+    await pumpFrames(tester, 5);
+    expect(shown(), isTrue, reason: '摘要在屏顶之外了:底部浮出「收起」');
+    await tester.tap(find.byKey(const ValueKey('fold-cue')));
+    await pumpFrames(tester, 30);
+    expect(find.textContaining('展开之前'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fold-cue')), findsNothing);
+    expect(find.byType(ToolRow), findsNothing);
+  });
+  testWidgets('the floating collapse capsule hides again when the header scrolls back into view', (tester) async {
+    await mount(tester, steps: 15);
+    await tester.tap(find.byType(TurnProcess));
+    await pumpFrames(tester, 30);
+    final p = position(tester);
+    p.jumpTo(p.maxScrollExtent);
+    await pumpFrames(tester, 5);
+    final cue = find.byKey(const ValueKey('fold-cue'));
+    expect(
+      tester.widget<AnimatedOpacity>(find.descendant(of: cue, matching: find.byType(AnimatedOpacity)).first).opacity,
+      1,
+    );
+    p.jumpTo(0);
+    await pumpFrames(tester, 5);
+    expect(
+      tester.widget<AnimatedOpacity>(find.descendant(of: cue, matching: find.byType(AnimatedOpacity)).first).opacity,
+      0,
+      reason: '滚回摘要条可见时,底部胶囊收起来',
+    );
   });
   testWidgets('reduced motion settles immediately without a residual animation', (tester) async {
     final harness = await mount(tester, reduced: true);

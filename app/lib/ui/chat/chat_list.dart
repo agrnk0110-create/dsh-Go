@@ -66,6 +66,7 @@ import 'widgets/notice_row.dart';
 import 'widgets/peer_message.dart';
 import 'widgets/question_card.dart';
 import 'widgets/stream_motion.dart';
+import 'widgets/stream_row.dart';
 import 'widgets/tool_row.dart';
 import 'widgets/turn_failure_text.dart' show modelRefusalCodes;
 import 'widgets/turn_footnote.dart';
@@ -205,10 +206,60 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     unawaited(_runToTop());
   }
 
+  int _waitingCount(ChatState state) =>
+      state.questions.length + state.approvals.where((a) => !state.autoAnswered.contains(a.eventId)).length;
+
   /// Streaming changes the rows but not the floating button's pending count.
-  _JumpToBottom _jumpButton(ChatState state) => _jumpButtonFor(
-    state.questions.length + state.approvals.where((a) => !state.autoAnswered.contains(a.eventId)).length,
-  );
+  _JumpToBottom _jumpButton(ChatState state) => _jumpButtonFor(_waitingCount(state));
+
+  /// 手动展开着、还在跑的那条流程;没有就 null。
+  TurnProcessRow? get _openProcessRow {
+    final key = _openProcess;
+    if (key == null) return null;
+    for (final row in _rows) {
+      if (row is TurnProcessRow && row.key == key && row.live) return row;
+    }
+    return null;
+  }
+
+  void _scheduleFoldCue() {
+    if (_foldCueScheduled) return;
+    _foldCueScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _foldCueScheduled = false;
+      if (!mounted) return;
+      _recheckFoldCue();
+    });
+  }
+
+  /// 展开的摘要条滚出屏顶(被顶栏盖住)后,底部才有「收起」;滚回来就藏。
+  void _recheckFoldCue() {
+    var show = false;
+    if (_openProcessRow != null) {
+      final head = _liveProcessHead.currentContext?.findRenderObject();
+      final list = context.findRenderObject();
+      if (head is RenderBox && head.attached && list is RenderBox && list.hasSize) {
+        final top = list.localToGlobal(Offset.zero).dy + widget.topInset;
+        show = head.localToGlobal(Offset.zero).dy < top - 0.5;
+      }
+    }
+    if (_foldCue.value != show) _foldCue.value = show;
+  }
+
+  void _onProcessToggled(String key, bool open) {
+    if (open) {
+      _openProcess = key;
+    } else if (_openProcess == key) {
+      _openProcess = null;
+    }
+    _scheduleFoldCue();
+    // 可能来自 TurnProcess.didUpdateWidget(构树中):等这一帧收尾再改列表。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _collapseOpenProcess() => _collapseCue.value++;
 
   /// before 段最后一行的主键;null = before 段为空。首次加载完成时确定。
   String? _splitKey;
@@ -277,6 +328,17 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   /// 要播收起动画的过程行;第一次建出来就拿掉(同 [_fresh])。
   final Set<String> _settling = {};
 
+  /// 展开的流程滚到摘要条上方看不见了 → 输入区上方浮一颗「收起」胶囊。
+  final _foldCue = ValueNotifier<bool>(false);
+
+  /// 点这颗胶囊:让 TurnProcess 自己收起来。
+  final _collapseCue = ValueNotifier<int>(0);
+
+  /// 手动展开着的那条运行中流程(它的摘要条用来判断有没有滚出屏)。
+  String? _openProcess;
+  final _liveProcessHead = GlobalKey();
+  bool _foldCueScheduled = false;
+
   /// 刚出现、还没画过的行 → 它在这一批里的序号(淡入上移的错开)。
   /// 第一次建出来就从这里拿掉:滚出去再滚回来不会重播。
   final Map<String, int> _fresh = {};
@@ -298,6 +360,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   void initState() {
     super.initState();
     widget.toTop?.onTap = _goToTop;
+    _scroll.addListener(_scheduleFoldCue);
     final reveal = ref.read(chatRevealProvider);
     if (reveal != null && reveal.sessionId == widget.sessionId && reveal.promptSeq != null) {
       if (reveal.host == ref.read(activeHostProvider)) _openingVersion = reveal;
@@ -318,6 +381,8 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     _showJump.dispose();
     _hasNew.dispose();
     _newCount.dispose();
+    _foldCue.dispose();
+    _collapseCue.dispose();
     _disposeLanding();
     super.dispose();
   }
@@ -939,6 +1004,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     }
     final rows = _rows;
     final split = _split;
+    if (_openProcess != null) _scheduleFoldCue();
     _fluid = AppMotion.fluid(context);
     final motion = AppMotion.of(context, AppMotion.quick);
     // A language switch rebuilds every element (app.dart) without an
@@ -1074,6 +1140,21 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
                 bottom: widget.bottomInset + 12,
                 child: _jumpButton(s),
               ),
+              if (_openProcessRow case final openRow?)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  // 有待确认的胶囊时它在右边;往上让开一行。
+                  bottom: widget.bottomInset + 12 + (_waitingCount(s) > 0 ? 56 : 0),
+                  child: Center(
+                    child: _FoldCue(
+                      key: const ValueKey('fold-cue'),
+                      visible: _foldCue,
+                      label: turnProcessLabel(openRow, open: true),
+                      onTap: _collapseOpenProcess,
+                    ),
+                  ),
+                ),
             ],
           );
         },
@@ -1659,6 +1740,9 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       final TurnProcessRow row => TurnProcess(
         row: row,
         settle: _settling.remove(row.key),
+        onOpenChanged: row.live ? (open) => _onProcessToggled(row.key, open) : null,
+        collapse: row.live ? _collapseCue : null,
+        headKey: row.live ? _liveProcessHead : null,
         buildRow: _rowWidget,
         gapBefore: (r, prev) => _gapBefore(r, prev, _builtShapes),
       ),
@@ -1974,6 +2058,71 @@ class _HistoryHeader extends StatelessWidget {
                 ),
               ),
             ),
+    );
+  }
+}
+
+/// 展开的流程滚出屏顶之后,输入区上方浮的「收起」胶囊。
+/// 点它 = 点顶上那条「收起之前 N 步」,不用滚回摘要条。
+class _FoldCue extends StatelessWidget {
+  const _FoldCue({super.key, required this.visible, required this.label, required this.onTap});
+
+  final ValueListenable<bool> visible;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final quick = AppMotion.of(context, AppMotion.quick);
+    return ValueListenableBuilder<bool>(
+      valueListenable: visible,
+      builder: (context, show, _) => IgnorePointer(
+        ignoring: !show,
+        child: AnimatedOpacity(
+          opacity: show ? 1 : 0,
+          duration: quick,
+          child: AnimatedScale(
+            scale: show ? 1 : 0.9,
+            duration: quick,
+            curve: AppMotion.std,
+            child: Semantics(
+              button: true,
+              label: label,
+              excludeSemantics: true,
+              onTap: onTap,
+              child: Material(
+                color: theme.colorScheme.surface,
+                elevation: 4,
+                shadowColor: const Color(0x336080A8),
+                shape: StadiumBorder(side: BorderSide(color: accent.withValues(alpha: 0.28))),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: SizedBox(
+                      height: 36,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ExcludeSemantics(child: StreamChevron(open: true)),
+                          const SizedBox(width: 6),
+                          Text(
+                            label,
+                            style: theme.textTheme.labelLarge?.copyWith(color: accent, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
