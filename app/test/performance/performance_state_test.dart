@@ -36,7 +36,7 @@ void main() {
         expect(policy.textScramble, isFalse);
         expect(policy.dynamicToolbar, full);
         expect(policy.petEnabled, full);
-        expect(policy.autoStartLocal, full);
+        expect(policy.autoStartLocal, isFalse);
         expect(policy.recommendRemote, !full);
         expect(policy.keepEngineInBackground, isFalse);
       });
@@ -71,7 +71,7 @@ void main() {
     test('unknown or absent platform facts preserve the neutral profile', () {
       final policy = PerformanceDefaults.resolve(const PerformanceSnapshot(loaded: true), const PerformancePrefs());
       expect(policy.lightweight, isFalse);
-      expect(policy.autoStartLocal, isTrue);
+      expect(policy.autoStartLocal, isFalse);
       expect(
         PerformanceSnapshot.fromMap({
           'device': {'tier': 'future'},
@@ -146,16 +146,28 @@ void main() {
     test('heat and recovery derive current defaults without persisting them', () async {
       start(tier: DeviceTier.high);
       await loaded(container);
-      expect(container.read(settingsProvider).autoStartLocal, isTrue);
+      expect(container.read(settingsProvider).autoStartLocal, isFalse);
       channel.events.add(snapshot(DeviceTier.high, hot: true, sequence: 2));
       expect(container.read(settingsProvider).autoStartLocal, isFalse);
       expect(container.read(petPrefsProvider).packId, noPetId);
       channel.events.add(snapshot(DeviceTier.high, sequence: 3));
-      expect(container.read(settingsProvider).autoStartLocal, isTrue);
+      expect(container.read(settingsProvider).autoStartLocal, isFalse);
       expect(container.read(petPrefsProvider).packId, defaultPetId);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey('auto_start_local'), isFalse);
       expect(prefs.containsKey('pet.pack'), isFalse);
+    });
+
+    test('auto-start is off by default and the settings switch persists an explicit opt-in', () async {
+      start(tier: DeviceTier.high);
+      await loaded(container);
+      expect(container.read(settingsProvider).autoStartLocal, isFalse);
+      expect(container.read(settingsProvider).autoStartLocalExplicit, isFalse);
+      await container.read(settingsProvider.notifier).setAutoStartLocal(true);
+      expect(container.read(settingsProvider).autoStartLocal, isTrue);
+      expect(container.read(settingsProvider).autoStartLocalExplicit, isTrue);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('auto_start_local'), isTrue);
     });
 
     test('a manual change while hot survives recovery and later mode changes', () async {

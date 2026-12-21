@@ -18,8 +18,8 @@ class AppSettings {
   const AppSettings({
     this.apiKey = '',
     this.themeMode = ThemeMode.system,
-    this.autoStartLocal = true,
-    this.autoStartLocalExplicit = true,
+    this.autoStartLocal = false,
+    this.autoStartLocalExplicit = false,
     this.autoApproveCommands = false,
     this.automaticDiagnostics = false,
     this.phoneStorage = false,

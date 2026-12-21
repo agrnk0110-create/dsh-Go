@@ -168,7 +168,8 @@ class PerformanceDefaults {
       textScramble: !reduceMotion && (prefs.textScramble ?? false),
       dynamicToolbar: !reduceMotion && (prefs.dynamicToolbar ?? !light),
       petEnabled: !light,
-      autoStartLocal: !light,
+      // 默认不自动启动本机引擎（发热/耗电）；可在「设置 → 引擎 → 启动」里手动打开。
+      autoStartLocal: false,
       recommendRemote: light || snapshot.tier == DeviceTier.low,
     );
   }

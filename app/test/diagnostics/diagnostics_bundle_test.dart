@@ -143,7 +143,7 @@ void main() {
       expect(settings['hasApiKey'], isTrue);
       expect(settings['themeMode'], 'dark');
       expect(settings['phoneStorage'], isTrue);
-      expect(settings['autoStartLocalExplicit'], isTrue);
+      expect(settings['autoStartLocalExplicit'], isFalse);
       expect(settings.keys, isNot(contains('apiKey')));
     });
 
