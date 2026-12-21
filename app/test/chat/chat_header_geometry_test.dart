@@ -112,7 +112,8 @@ void main() {
   });
 
   group('the workspace line', () {
-    testWidgets('a workspace shares the line with the connection status', (tester) async {
+    testWidgets('a workspace shares the line with the connection dot', (tester) async {
+      final semantics = tester.ensureSemantics();
       await _pump(
         tester,
         width: 390,
@@ -125,32 +126,32 @@ void main() {
         workspace: 'DSHgo',
       );
       expect(find.text('DSHgo'), findsOneWidget);
-      expect(find.text('已连接'), findsOneWidget);
+      expect(find.text('已连接'), findsNothing);
       expect(find.textContaining('DSH Remote'), findsNothing);
       expect(find.textContaining('生成中'), findsNothing);
       final text = tester.widget<Text>(find.text('DSHgo'));
       expect(text.style?.fontSize, lessThan(15));
       expect(text.style?.fontSize, 10.5);
-      final connection = tester.widget<Text>(find.text('已连接'));
-      expect(connection.style?.fontSize, 10);
-      expect(tester.renderObject<RenderParagraph>(find.text('已连接')).didExceedMaxLines, isFalse);
-      final dot = tester.widget<StatusDot>(
-        find.descendant(of: find.byType(ChatHeader), matching: find.byType(StatusDot)),
-      );
+      expect(text.style?.color?.a, closeTo(0.55, 0.001));
+      final dotFinder = find.descendant(of: find.byType(ChatHeader), matching: find.byType(StatusDot));
+      expect(dotFinder, findsOneWidget);
+      final dot = tester.widget<StatusDot>(dotFinder);
       expect(dot.tone, StatusTone.ok);
       expect(dot.size, 5);
       expect(dot.alwaysBreathe, isTrue);
       expect(dot.breatheHalfPeriod, const Duration(milliseconds: 1200));
+      expect(find.bySemanticsLabel('已连接'), findsOneWidget);
       final title = tester.getRect(find.text('增加一个新需求'));
       final line = tester.getRect(find.text('DSHgo'));
-      final connectionRect = tester.getRect(find.text('已连接'));
+      final dotRect = tester.getRect(dotFinder);
       final pill = _rect(tester, 'chat-title-pill');
       expect(line.top, greaterThanOrEqualTo(title.bottom - 0.5));
       expect(line.bottom, lessThanOrEqualTo(pill.bottom));
-      expect(connectionRect.left, greaterThan(line.right));
-      expect(connectionRect.right, lessThanOrEqualTo(pill.right));
-      expect(connectionRect.center.dy, closeTo(line.center.dy, 1));
+      expect(dotRect.left, greaterThan(line.right));
+      expect(dotRect.right, lessThanOrEqualTo(pill.right));
+      expect(dotRect.center.dy, closeTo(line.center.dy, 1));
       expect(tester.takeException(), isNull);
+      semantics.dispose();
     });
 
     testWidgets('a running turn still shows the workspace', (tester) async {
@@ -170,6 +171,7 @@ void main() {
     });
 
     testWidgets('a connection warning keeps the workspace and its breathing dot', (tester) async {
+      final semantics = tester.ensureSemantics();
       await _pump(
         tester,
         width: 390,
@@ -179,8 +181,9 @@ void main() {
         statusTone: StatusTone.warn,
         workspace: 'DSHgo',
       );
-      expect(find.text('连接已断开'), findsOneWidget);
+      expect(find.text('连接已断开'), findsNothing);
       expect(find.text('DSHgo'), findsOneWidget);
+      expect(find.bySemanticsLabel('连接已断开'), findsOneWidget);
       final dot = tester.widget<StatusDot>(
         find.descendant(of: find.byType(ChatHeader), matching: find.byType(StatusDot)),
       );
@@ -188,6 +191,7 @@ void main() {
       expect(dot.alwaysBreathe, isTrue);
       expect(dot.breatheHalfPeriod, const Duration(milliseconds: 975));
       expect(tester.takeException(), isNull);
+      semantics.dispose();
     });
 
     testWidgets('a session warning keeps the status line', (tester) async {
@@ -216,7 +220,7 @@ void main() {
         workspace: 'DSHgo',
         disableAnimations: true,
       );
-      expect(find.text('已连接'), findsOneWidget);
+      expect(find.text('已连接'), findsNothing);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
