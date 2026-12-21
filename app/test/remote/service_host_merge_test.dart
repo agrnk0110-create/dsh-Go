@@ -138,19 +138,6 @@ void main() {
       expect(c.read(hostsProvider).ssh.single.serviceUrl, 'https://new.example');
     });
 
-    test('unlink only drops the DSH Remote id', () async {
-      final c = container();
-      await loaded(c);
-      final hosts = c.read(hostsProvider.notifier);
-      await hosts.saveSsh(sampleSsh.copyWith(serviceUrl: 'https://svc.example'));
-      await hosts.applyServiceLineSync(sampleSsh.id, const ServiceLineSync(hostId: 'mac'));
-
-      expect(await hosts.unlinkRelayHost(sampleSsh.id), isTrue);
-      final host = c.read(hostsProvider).ssh.single;
-      expect(host.relayHostId, isNull);
-      expect(host.serviceUrl, 'https://svc.example');
-    });
-
     test('running on the relay record adopts the merged record without clearing the session', () async {
       final c = container();
       await loaded(c);

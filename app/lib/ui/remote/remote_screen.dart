@@ -162,28 +162,6 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
       ..showSnackBar(SnackBar(content: Text(saved ? '已删除 $provider 线路' : '删除失败，请重试')));
   }
 
-  /// Removes only this phone's association with the DSH Remote twin; neither
-  /// the service line nor the DSH Remote host is deleted.
-  Future<void> _unlinkServiceLine(SshHostConfig host) async {
-    final confirmed = await showAppDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('解除与 DSH Remote 的关联？'),
-        content: const Text('解除后会恢复成两条主机记录；服务线路地址、登录凭证和 DSH Remote 主机都不会被删除。随时可以重新关联。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('解除关联')),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final changed = await ref.read(hostsProvider.notifier).unlinkRelayHost(host.id);
-    if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(changed ? '已解除与 DSH Remote 的关联' : '解除关联失败，请重试')));
-  }
-
   /// A host added while this phone has nothing to run on (no runtime, first
   /// run) is the one to use: take it at once instead of a second tap.
   Future<void> _addSsh() async {
@@ -235,16 +213,6 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
                   onTap: () => unawaited(_use(HostRef.ssh(h.id))),
                   onDelete: () => unawaited(_deleteServiceLine(h)),
                 ),
-              for (final h in serviceLines)
-                if (h.relayHostId?.trim().isNotEmpty ?? false)
-                  SettingsTile(
-                    key: ValueKey('service-line-unlink-${h.id}'),
-                    icon: AppIcons.disconnected,
-                    tinted: false,
-                    title: '解除与 DSH Remote 的关联',
-                    subtitle: '「${h.name}」恢复为两条记录；不删除线路或 DSH Remote 主机',
-                    onTap: () => unawaited(_unlinkServiceLine(h)),
-                  ),
             ],
           ),
         SettingsSection(

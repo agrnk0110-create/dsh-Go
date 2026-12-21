@@ -351,15 +351,6 @@ class HostsController extends Notifier<HostsState> {
     ref.read(activeHostProvider.notifier).adopt(HostRef.ssh(host.id));
   }
 
-  /// Drop only the DSH Remote link. The line, its credentials and the remote
-  /// host in the DSH Remote account stay in place.
-  Future<bool> unlinkRelayHost(String id) async {
-    if (!await _waitForSnapshot()) return false;
-    final host = state.sshById(id);
-    if (host == null || host.relayHostId == null) return false;
-    return _saveLoaded(host.copyWith(relayHostId: () => null));
-  }
-
   /// Editors need a complete read before writing the loaded credentials back.
   Future<SshSecrets> loadSecrets(String id, {bool throwOnReadError = false}) async {
     Future<String?> get(String key) async {

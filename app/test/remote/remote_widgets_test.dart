@@ -245,6 +245,20 @@ void main() {
     expect(find.text('家里的 Mac'), findsOneWidget);
   });
 
+  testWidgets('a linked service-line host owns its DSH Remote row and has no unlink control', (tester) async {
+    final merged = sampleSsh.copyWith(serviceUrl: 'https://svc.example', relayHostId: () => 'mac');
+    SharedPreferences.setMockInitialValues({
+      HostsController.prefsKey: jsonEncode([merged.toJson()]),
+    });
+    await pump(tester, const RemoteScreen());
+    await frames(tester, 8);
+
+    expect(find.text('服务商线路'), findsOneWidget);
+    expect(find.text('家里的 Mac'), findsNothing, reason: 'the linked DSH Remote row is folded into the service-line host');
+    expect(find.byKey(ValueKey('service-line-unlink-${sampleSsh.id}')), findsNothing);
+    expect(find.text('解除与 DSH Remote 的关联'), findsNothing);
+  });
+
   testWidgets('picking a host with a pinned key switches right away', (tester) async {
     final c = await pump(tester, const _Launcher());
     await openSheet(tester);
