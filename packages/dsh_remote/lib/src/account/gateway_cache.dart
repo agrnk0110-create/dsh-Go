@@ -3,14 +3,15 @@ part of 'remote_account.dart';
 /// One logical connection owns a route. Cold opens wait for earlier cache
 /// writes; a late close from a retired connection cannot erase a newer route.
 class _GatewayRoute {
-  _GatewayRoute(RemoteAccount account, _Credentials credentials, this.hostId)
+  _GatewayRoute(RemoteAccount account, _Credentials credentials, this.hostId, {bool claim = true})
     : _server = account.serverUrl,
       _store = account._secrets,
       _state = account._storageState,
       deviceId = credentials.deviceId {
     final scope = jsonEncode([_server.origin, credentials.account, deviceId, hostId]);
     _key = 'dsh_remote.v1.gateway.${hashes.sha256.convert(utf8.encode(scope))}';
-    _state.gatewayOwners[_key] = _owner;
+    // A temporary probe must not take route ownership from the live connection.
+    if (claim) _state.gatewayOwners[_key] = _owner;
   }
 
   final Uri _server;

@@ -116,6 +116,18 @@ class InterfacePage extends ConsumerWidget {
           ],
         ),
         SettingsSection(
+          title: l10n.agentBackendGroup,
+          children: [
+            SettingsSwitchTile(
+              key: const ValueKey('host-sheet-agent-engine'),
+              spot: Spots.hostSheetAgentEngine,
+              subtitle: l10n.hostSheetAgentEngineHint,
+              value: settings.hostSheetAgentEngine,
+              onChanged: (v) => unawaited(ref.read(settingsProvider.notifier).setHostSheetAgentEngine(v)),
+            ),
+          ],
+        ),
+        SettingsSection(
           title: l10n.commonWeb,
           spot: Spots.webApp,
           children: [

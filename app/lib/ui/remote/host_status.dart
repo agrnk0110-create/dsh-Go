@@ -22,7 +22,10 @@ class HostStatusView {
       StatusTone.busy,
       status.step == null ? appL10n.remoteConnecting : '${status.step!.label}…',
     ),
-    HostLinkPhase.connected => HostStatusView(StatusTone.ok, appL10n.remoteConnected),
+    HostLinkPhase.connected => HostStatusView(
+      StatusTone.ok,
+      status.route == null ? appL10n.remoteConnected : '${appL10n.remoteConnected} · ${status.route}',
+    ),
     HostLinkPhase.reconnecting => HostStatusView(StatusTone.warn, appL10n.remoteReconnecting),
     HostLinkPhase.failed => HostStatusView(StatusTone.error, appL10n.commonConnectionFailed),
   };
@@ -30,6 +33,17 @@ class HostStatusView {
   static HostStatusView ofRelayHost(RelayHost host) => host.online
       ? HostStatusView(StatusTone.ok, appL10n.remoteOnline)
       : HostStatusView(StatusTone.idle, appL10n.remoteOffline);
+}
+
+/// Provider nickname shown under a service-line host instead of its URL.
+String serviceLineProviderName(String? serviceUrl) {
+  final host = Uri.tryParse(serviceUrl ?? '')?.host.toLowerCase() ?? '';
+  if (host.endsWith('ts.net')) return 'Tailscale Funnel';
+  if (host.endsWith('takin.cc')) return 'ZeroNews';
+  if (host.endsWith('trycloudflare.com')) return 'Cloudflare';
+  if (host.endsWith('cfargotunnel.com')) return 'Cloudflare Tunnel';
+  if (host.isEmpty) return '服务商线路';
+  return host;
 }
 
 /// Live status of [host]: the engine for 本机, the link for remote hosts.

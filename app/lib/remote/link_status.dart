@@ -193,6 +193,7 @@ class HostLinkStatus {
     this.detail,
     this.path,
     this.network,
+    this.route,
   });
 
   static const idle = HostLinkStatus(HostLinkPhase.idle);
@@ -215,6 +216,9 @@ class HostLinkStatus {
   /// Optional one-line progress note ("复用已在运行的 DSH" …).
   final String? detail;
 
+  /// How the active service line reaches the host: 局域网直连 / 服务商线路.
+  final String? route;
+
   /// DSH Remote, connected: how the tunnel travels.
   final RelayPath? path;
   final RemoteNetworkStatus? network;
@@ -229,6 +233,7 @@ class HostLinkStatus {
     detail: detail,
     path: value.path,
     network: value,
+    route: route,
   );
 
   bool get isConnected => phase == HostLinkPhase.connected;

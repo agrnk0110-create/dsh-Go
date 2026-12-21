@@ -1015,6 +1015,12 @@ abstract final class Spots {
     title: (l) => l.hubChatSuggestions,
     keywords: (l) => l.searchKwChatSuggestions,
   );
+  static final hostSheetAgentEngine = SettingSpot(
+    'host-sheet-agent-engine',
+    page: SettingsPageId.interface,
+    title: (l) => l.hostSheetAgentEngine,
+    keywords: (l) => l.searchKwHostSheetAgentEngine,
+  );
   static final feelHaptics = SettingSpot(
     'feel-haptics',
     page: SettingsPageId.interface,
@@ -1425,6 +1431,7 @@ final _rows = <SettingSpot>[
   Spots.uiMode,
   Spots.hardwareEnterSends,
   Spots.chatSuggestions,
+  Spots.hostSheetAgentEngine,
   Spots.feelHaptics,
   Spots.feelStreamHaptics,
   Spots.feelSounds,

@@ -17,6 +17,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../l10n/l10n.dart';
 import '../../remote/relay/relay_backend.dart';
+import '../../remote/service/service_line_qr.dart';
 import '../../state/account_state.dart';
 import '../../state/android_features.dart' show operatingSystemProvider;
 import '../../state/computers_state.dart' show PairedComputer;
@@ -73,6 +74,11 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
   /// Paired, but switching to the computer failed: offer to try again.
   bool _switchFailed = false;
 
+  /// A service-line QR is being saved/activated; non-null is the host name to
+  /// show in the busy state. Also prevents the camera from submitting the
+  /// same code repeatedly.
+  String? _serviceAdding;
+
   @override
   void initState() {
     super.initState();
@@ -112,6 +118,66 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
   void dispose() {
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  /// A service-line QR carries everything: address, token and a display name.
+  /// Save it as an HTTPS host, activate it, and return to the conversation.
+  Future<void> _addServiceLine(ServiceLineOffer offer) async {
+    if (_serviceAdding != null) return;
+    final name = offer.name ?? offer.baseUri.host;
+    setState(() => _serviceAdding = name);
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      // Re-scanning the same computer refreshes that host instead of adding a
+      // second "Mac 的 DSH" row; duplicate records from older builds are
+      // folded into the first one too.
+      final known = ref
+          .read(hostsProvider)
+          .ssh
+          .where((h) => h.serviceUrl != null && h.host == offer.baseUri.host)
+          .toList();
+      final SshHostConfig config;
+      if (known.isNotEmpty) {
+        final old = known.first;
+        config = old.copyWith(
+          name: name,
+          serviceUrl: offer.baseUri.toString(),
+          serviceLanUrl: offer.lanUri?.toString() ?? old.serviceLanUrl,
+          serviceIpv6Url: offer.ipv6Uri?.toString() ?? old.serviceIpv6Url,
+          serviceZeroNewsUrl: offer.zeroNewsUri?.toString() ?? old.serviceZeroNewsUrl,
+        );
+      } else {
+        config = SshHostConfig(
+          id: SshHostConfig.newId(),
+          name: name,
+          host: offer.baseUri.host,
+          user: 'web',
+          serviceUrl: offer.baseUri.toString(),
+          serviceLanUrl: offer.lanUri?.toString(),
+          serviceIpv6Url: offer.ipv6Uri?.toString(),
+          serviceZeroNewsUrl: offer.zeroNewsUri?.toString(),
+          dshMode: SshDshMode.attachOnly,
+        );
+      }
+      final saved = await ref
+          .read(hostsProvider.notifier)
+          .saveSsh(config, secrets: SshSecrets(attachToken: offer.token));
+      if (!saved) {
+        messenger?.showSnackBar(const SnackBar(content: Text('无法保存这条线路')));
+        return;
+      }
+      for (final duplicate in known.skip(1)) {
+        await ref.read(hostsProvider.notifier).removeSsh(duplicate.id);
+      }
+      if (!mounted) return;
+      final ok = await activateHost(context, ref, HostRef.ssh(config.id));
+      if (ok && navigator.mounted) navigator.pop();
+    } catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text('连接服务线路失败：$e')));
+    } finally {
+      if (mounted) setState(() => _serviceAdding = null);
+    }
   }
 
   /// Paired: refresh the account (this phone is signed in now) and connect.
@@ -156,8 +222,19 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
     final gated = !account.signedIn && flow.step.index < PairingStep.claiming.index && !widget.computers;
     final Widget body = gated
         ? const _DeepSeekGate()
+        : _serviceAdding != null
+        ? _Busy(label: '正在连接 $_serviceAdding…')
         : switch (flow.step) {
-            PairingStep.scanning => _ScanStep(onCode: widget.computers ? notifier.scannedComputer : notifier.scanned),
+            PairingStep.scanning => _ScanStep(
+              onCode: (text) {
+                final offer = ServiceLineOffer.tryParse(text);
+                if (offer != null) {
+                  unawaited(_addServiceLine(offer));
+                  return;
+                }
+                widget.computers ? notifier.scannedComputer(text) : notifier.scanned(text);
+              },
+            ),
             PairingStep.resolving => _Busy(label: l10n.remotePairReading),
             PairingStep.confirming => _ConfirmStep(offer: flow.offer!, computer: flow.link != null),
             PairingStep.claiming => _Busy(label: l10n.remotePairClaiming),

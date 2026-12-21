@@ -1,6 +1,7 @@
 // Interaction: switching hosts from the sheet (with the first-use host-key
 // check), relay trust, saving an SSH host, and going back to 本机.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show Tristate;
 
@@ -10,6 +11,8 @@ import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/settings_state.dart';
+import 'package:dsh_app/ui/remote/agent_backend_section.dart';
 import 'package:dsh_app/ui/remote/host_switcher.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
 import 'package:dsh_app/ui/remote/ssh_host_form.dart';
@@ -17,6 +20,7 @@ import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -193,6 +197,52 @@ void main() {
       Tristate.isTrue,
     );
     semantics.dispose();
+  });
+
+  testWidgets('host switcher hides the Agent engine group unless enabled in settings', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final c = await pump(tester, const _Launcher());
+    await openSheet(tester);
+    expect(find.byType(AgentBackendSection), findsNothing, reason: 'off by default');
+
+    Navigator.of(tester.element(find.byType(HostSheet))).pop();
+    await frames(tester);
+    unawaited(c.read(settingsProvider.notifier).setHostSheetAgentEngine(true));
+    await frames(tester);
+    await openSheet(tester);
+    expect(find.byType(AgentBackendSection), findsOneWidget);
+
+    unawaited(c.read(settingsProvider.notifier).setHostSheetAgentEngine(false));
+    await frames(tester);
+    expect(find.byType(AgentBackendSection), findsNothing);
+  });
+
+  testWidgets('host switcher folds a linked DSH Remote host into its service-line host', (tester) async {
+    final merged = sampleSsh.copyWith(serviceUrl: 'https://svc.example', relayHostId: () => 'mac');
+    SharedPreferences.setMockInitialValues({
+      HostsController.prefsKey: jsonEncode([merged.toJson()]),
+    });
+    await pump(tester, const _Launcher());
+    await openSheet(tester);
+    await frames(tester, 4);
+
+    expect(find.byKey(const ValueKey('host-row-ssh-ssh-test')), findsOneWidget);
+    expect(find.byKey(const ValueKey('host-row-relay-mac')), findsNothing);
+    expect(find.text('家里的 Mac'), findsNothing);
+  });
+
+  testWidgets('a service-line host without a matching hostId keeps the separate DSH Remote row', (tester) async {
+    final unlinked = sampleSsh.copyWith(serviceUrl: 'https://svc.example');
+    SharedPreferences.setMockInitialValues({
+      HostsController.prefsKey: jsonEncode([unlinked.toJson()]),
+    });
+    await pump(tester, const _Launcher());
+    await openSheet(tester);
+    await frames(tester, 4);
+
+    expect(find.byKey(const ValueKey('host-row-ssh-ssh-test')), findsOneWidget);
+    expect(find.byKey(const ValueKey('host-row-relay-mac')), findsOneWidget);
+    expect(find.text('家里的 Mac'), findsOneWidget);
   });
 
   testWidgets('picking a host with a pinned key switches right away', (tester) async {

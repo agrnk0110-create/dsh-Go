@@ -21,7 +21,7 @@ import 'network_route.dart';
 ///
 /// [direct] (直连优先) lets connections try LAN / P2P / TURN over
 /// [peerConnector] (flutter_webrtc) before the Server's relay.
-class DshRemoteRelayBackend implements RelayBackend, RelayNetworkBackend, RelayPairingBackend {
+class DshRemoteRelayBackend implements RelayBackend, RelayNetworkBackend, RelayPairingBackend, RelayForcedBackend {
   DshRemoteRelayBackend({
     required SecretStore secrets,
     Object? serverUrl,
@@ -263,14 +263,7 @@ class DshRemoteRelayBackend implements RelayBackend, RelayNetworkBackend, RelayP
 
   @override
   Future<DshClient> connectHost(RelayHost host, {RelayStateCallback? onState}) => _map(() async {
-    var target = _hosts[host.id];
-    if (target == null) {
-      await listHosts();
-      target = _hosts[host.id];
-    }
-    if (target == null) {
-      throw HostLinkError(HostLinkErrorKind.notLoggedIn, appL10n.remoteErrHostNotInAccount);
-    }
+    final target = await _targetHost(host);
     final loadCompactHistory = _loadCompactHistory;
     if (loadCompactHistory != null) account.compactHistory = await loadCompactHistory();
     return account.connectHost(
@@ -283,6 +276,50 @@ class DshRemoteRelayBackend implements RelayBackend, RelayNetworkBackend, RelayP
           : (s) => onState(_state(s.phase), s.failure == null ? null : describe(s.failure!, host.name)),
     );
   }, hostName: host.name);
+
+  /// A service-line host's relay candidate: force the Server relay path and
+  /// skip the account's LAN/P2P/TURN sequence for this connection only.
+  @override
+  Future<DshClient> connectHostRelayOnly(RelayHost host, {RelayStateCallback? onState}) => _map(() async {
+    final target = await _targetHost(host);
+    final loadCompactHistory = _loadCompactHistory;
+    if (loadCompactHistory != null) account.compactHistory = await loadCompactHistory();
+    return account.connectHost(
+      target,
+      muxOptions: _muxOptions,
+      timeout: const Duration(seconds: 45),
+      confirmNewHost: (h) async => approves(h.id, h.fingerprint),
+      relayOnly: true,
+      onState: onState == null
+          ? null
+          : (s) => onState(_state(s.phase), s.failure == null ? null : describe(s.failure!, host.name)),
+    );
+  }, hostName: host.name);
+
+  /// Probes the relay path with a separate short-lived opening; the active
+  /// connection keeps its tunnel and route ownership.
+  @override
+  Future<Duration> probeHostRelayOnly(RelayHost host, {Duration timeout = const Duration(seconds: 12)}) =>
+      _map(() async {
+        final target = await _targetHost(host);
+        return account.probeHostRelayOnly(
+          target,
+          confirmNewHost: (h) async => approves(h.id, h.fingerprint),
+          timeout: timeout,
+        );
+      }, hostName: host.name);
+
+  Future<remote.RemoteHost> _targetHost(RelayHost host) async {
+    var target = _hosts[host.id];
+    if (target == null) {
+      await listHosts();
+      target = _hosts[host.id];
+    }
+    if (target == null) {
+      throw HostLinkError(HostLinkErrorKind.notLoggedIn, appL10n.remoteErrHostNotInAccount);
+    }
+    return target;
+  }
 
   Future<void> close() => account.close();
 

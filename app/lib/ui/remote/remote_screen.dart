@@ -14,6 +14,7 @@ import '../../state/connection_state.dart';
 import '../../state/device_hub_state.dart';
 import '../../state/computers_state.dart';
 import '../../state/hosts_state.dart';
+import '../../state/service_line_route.dart';
 import '../account/account_widgets.dart' show AccountAvatar;
 import '../common/app_dialog.dart';
 import '../common/ask_ai.dart';
@@ -32,6 +33,7 @@ import 'network_details_sheet.dart';
 import 'pairing_page.dart';
 import 'relay_credit.dart';
 import 'relay_login_sheet.dart';
+import 'service_line_route_page.dart';
 import 'ssh_host_form.dart';
 import 'session_backup_page.dart';
 
@@ -125,6 +127,63 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
       );
   }
 
+  /// Deletes one service-line host from the phone. Only this phone's record
+  /// and saved login go; the computer's DSH and chats stay untouched.
+  Future<void> _deleteServiceLine(SshHostConfig host) async {
+    final provider = serviceLineProviderName(host.serviceUrl);
+    final isActive = ref.read(activeHostProvider) == HostRef.ssh(host.id);
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text('删除「${host.name} · $provider」线路？'),
+        content: Text(
+          isActive
+              ? '这是正在使用的线路。删除后会移除手机上保存的线路地址和登录凭证，并切回本机；电脑上的 DSH 和对话不受影响。'
+              : '只删除手机上保存的这条线路地址和登录凭证；电脑上的 DSH 和对话不受影响。',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: DshColors.of(dialog).danger,
+              foregroundColor: DshColors.of(dialog).onDanger,
+            ),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final saved = await ref.read(hostsProvider.notifier).removeSsh(host.id);
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(saved ? '已删除 $provider 线路' : '删除失败，请重试')));
+  }
+
+  /// Removes only this phone's association with the DSH Remote twin; neither
+  /// the service line nor the DSH Remote host is deleted.
+  Future<void> _unlinkServiceLine(SshHostConfig host) async {
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('解除与 DSH Remote 的关联？'),
+        content: const Text('解除后会恢复成两条主机记录；服务线路地址、登录凭证和 DSH Remote 主机都不会被删除。随时可以重新关联。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('解除关联')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final changed = await ref.read(hostsProvider.notifier).unlinkRelayHost(host.id);
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(changed ? '已解除与 DSH Remote 的关联' : '解除关联失败，请重试')));
+  }
+
   /// A host added while this phone has nothing to run on (no runtime, first
   /// run) is the one to use: take it at once instead of a second tap.
   Future<void> _addSsh() async {
@@ -139,6 +198,8 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
+    final serviceLines = ssh.where((h) => h.serviceUrl != null).toList();
+    final sshHosts = ssh.where((h) => h.serviceUrl == null).toList();
     final readFailed = ref.watch(hostsProvider.select((s) => s.readError != null));
     final active = ref.watch(activeHostProvider);
     final (signedIn, refreshing) = ref.watch(
@@ -162,6 +223,30 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
         _ActiveCard(active: active),
         if (signedIn) _RelayHostsSection(onUse: (h) => unawaited(_use(h)), onOffline: _useOffline),
         const _ComputersSection(),
+        if (serviceLines.isNotEmpty)
+          SettingsSection(
+            title: '服务商线路',
+            footer: const Text('扫电脑端 Remote 插件二维码添加；点右侧垃圾桶可以删掉不要的线路。线路地址和凭证在电脑上的 DSH 插件里改。'),
+            children: [
+              for (final h in serviceLines)
+                _SshRow(
+                  config: h,
+                  active: active == HostRef.ssh(h.id),
+                  onTap: () => unawaited(_use(HostRef.ssh(h.id))),
+                  onDelete: () => unawaited(_deleteServiceLine(h)),
+                ),
+              for (final h in serviceLines)
+                if (h.relayHostId?.trim().isNotEmpty ?? false)
+                  SettingsTile(
+                    key: ValueKey('service-line-unlink-${h.id}'),
+                    icon: AppIcons.disconnected,
+                    tinted: false,
+                    title: '解除与 DSH Remote 的关联',
+                    subtitle: '「${h.name}」恢复为两条记录；不删除线路或 DSH Remote 主机',
+                    onTap: () => unawaited(_unlinkServiceLine(h)),
+                  ),
+            ],
+          ),
         SettingsSection(
           title: l10n.remoteSshHosts,
           footer: Text(l10n.remoteSshRequirements),
@@ -174,7 +259,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
                 subtitle: l10n.commonFailedTryAgain,
                 onTap: () => unawaited(ref.read(hostsProvider.notifier).ready),
               ),
-            for (final h in ssh)
+            for (final h in sshHosts)
               _SshRow(
                 config: h,
                 active: active == HostRef.ssh(h.id),
@@ -185,7 +270,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
               icon: AppIcons.add,
               tinted: false,
               spot: Spots.addSshHost,
-              subtitle: ssh.isEmpty ? l10n.remoteSshDirect : null,
+              subtitle: sshHosts.isEmpty ? l10n.remoteSshDirect : null,
               onTap: () => unawaited(_addSsh()),
             ),
           ],
@@ -210,6 +295,17 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
               value: ref.watch(remoteCompactHistoryProvider),
               onChanged: (value) => unawaited(ref.read(remoteCompactHistoryProvider.notifier).set(value)),
             ),
+            if (serviceLines.isNotEmpty)
+              SettingsTile(
+                key: const ValueKey('service-line-route-tile'),
+                icon: AppIcons.settings,
+                tinted: false,
+                title: '线路选择',
+                subtitle:
+                    '${serviceLineRouteModeLabel(ref.watch(serviceLineRouteModeProvider).value ?? ServiceLineRouteMode.auto)} · '
+                    '${serviceLineRouteModeHint(ref.watch(serviceLineRouteModeProvider).value ?? ServiceLineRouteMode.auto)}',
+                onTap: () => push(const ServiceLineRoutePage()),
+              ),
           ],
         ),
         SettingsSection(
@@ -333,11 +429,12 @@ class _ActiveCard extends ConsumerWidget {
     final view = HostStatusView.ofLink(status);
     final name = ref.watch(hostNameProvider(active)) ?? l10n.commonRemoteHost;
     final ssh = active.kind == HostKind.ssh ? ref.watch(hostsProvider).sshById(active.id) : null;
+    final sshAddress = ssh == null || ssh.serviceUrl != null ? null : ssh.address;
     final error = status.error;
     // Errors a retry can't fix go to the host's settings (SSH) or the trust
     // check (relay) instead.
     final needsLogin = active.kind == HostKind.relay && error?.kind == HostLinkErrorKind.notLoggedIn;
-    final needsSettings = ssh != null && error != null && !error.retryable;
+    final needsSettings = ssh != null && ssh.serviceUrl == null && error != null && !error.retryable;
     final needsTrust =
         active.kind == HostKind.relay &&
         (error?.kind == HostLinkErrorKind.hostKeyMismatch || error?.kind == HostLinkErrorKind.hostKeyUnverified);
@@ -357,9 +454,7 @@ class _ActiveCard extends ConsumerWidget {
           children: [
             AnimatedStatusDot(tone: view.tone, size: 7),
             const SizedBox(width: 6),
-            Flexible(
-              child: Text(_statusLine(status, view, ssh?.address), maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
+            Flexible(child: Text(_statusLine(status, view, sshAddress), maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (active.kind == HostKind.relay && status.isConnected) ...[
               const SizedBox(width: 6),
               Tooltip(message: l10n.remoteNetworkDetails, child: const Icon(AppIcons.info, size: 16)),
@@ -641,17 +736,21 @@ class _EditComputerDialogState extends State<_EditComputerDialog> {
 }
 
 class _SshRow extends ConsumerWidget {
-  const _SshRow({required this.config, required this.active, required this.onTap, required this.onEdit});
+  const _SshRow({required this.config, required this.active, required this.onTap, this.onEdit, this.onDelete});
 
   final SshHostConfig config;
   final bool active;
   final VoidCallback onTap;
-  final VoidCallback onEdit;
+  final VoidCallback? onEdit;
+
+  /// Removes a service-line host (after confirmation); null for SSH hosts.
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final view = active ? watchHostStatus(ref, HostRef.ssh(config.id)) : null;
+    final isServiceLine = config.serviceUrl != null;
     return Semantics(
       selected: active,
       inMutuallyExclusiveGroup: true,
@@ -659,14 +758,18 @@ class _SshRow extends ConsumerWidget {
         icon: hostKindIcon(HostKind.ssh),
         tinted: false,
         title: config.name,
-        subtitle: config.address,
+        subtitle: isServiceLine ? serviceLineProviderName(config.serviceUrl) : config.address,
         onTap: onTap,
         value: view == null ? null : _HostState(view),
-        trailing: _EdgeIconButton(
-          icon: const Icon(AppIcons.configure, size: 20),
-          tooltip: l10n.commonEdit,
-          onPressed: onEdit,
-        ),
+        trailing: onEdit != null
+            ? _EdgeIconButton(
+                icon: const Icon(AppIcons.configure, size: 20),
+                tooltip: l10n.commonEdit,
+                onPressed: onEdit!,
+              )
+            : onDelete != null
+            ? _EdgeIconButton(icon: const Icon(AppIcons.delete, size: 20), tooltip: '删除线路', onPressed: onDelete!)
+            : null,
       ),
     );
   }
@@ -687,22 +790,24 @@ class _RelayHostsSection extends ConsumerWidget {
     final account = ref.watch(relayAccountProvider).value ?? const RelayAccountState();
     final active = ref.watch(activeHostProvider);
     final notifier = ref.read(relayAccountProvider.notifier);
+    final linkedRelayIds = linkedRelayHostIds(ref.watch(hostsProvider.select((s) => s.ssh)));
+    final hosts = account.hosts.where((h) => !linkedRelayIds.contains(h.id)).toList();
     return SettingsSection(
       title: 'DSH Remote',
-      footer: account.hostsFailed && account.hosts.isNotEmpty
+      footer: account.hostsFailed && hosts.isNotEmpty
           ? Text(l10n.remoteErrRefreshHosts, style: TextStyle(color: DshColors.of(context).danger))
-          : account.hosts.length > 1
+          : hosts.length > 1
           ? Text(l10n.remoteSwitchWarning)
           : null,
       children: [
-        if (account.hosts.isEmpty && account.hostsFailed)
+        if (hosts.isEmpty && account.hostsFailed)
           SettingsTile(
             icon: AppIcons.refresh,
             tinted: false,
             title: l10n.remoteErrHostsRetry,
             onTap: () => unawaited(notifier.refresh()),
           )
-        else if (account.hosts.isEmpty)
+        else if (hosts.isEmpty && account.hosts.isEmpty)
           SettingsTile(
             icon: AppIcons.computer,
             tinted: false,
@@ -710,7 +815,7 @@ class _RelayHostsSection extends ConsumerWidget {
             subtitle: l10n.remoteRelaySetupHelp,
           )
         else
-          for (final h in account.hosts)
+          for (final h in hosts)
             _RelayRow(
               host: h,
               active: active == HostRef.relay(h.id),

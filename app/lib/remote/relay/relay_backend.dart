@@ -169,6 +169,14 @@ abstract interface class RelayNetworkBackend {
   Future<RemoteNetworkStatus?> inspectNetwork(DshClient client);
 }
 
+/// Relay-only entry points for a service-line host: try its linked DSH Remote
+/// host through the Server relay (without LAN/P2P/TURN), and probe that path
+/// without replacing the connection currently in use.
+abstract interface class RelayForcedBackend {
+  Future<DshClient> connectHostRelayOnly(RelayHost host, {RelayStateCallback? onState});
+  Future<Duration> probeHostRelayOnly(RelayHost host, {Duration timeout});
+}
+
 /// The relay turned off: nothing to sign in to or connect to.
 class UnavailableRelayBackend implements RelayBackend {
   const UnavailableRelayBackend();

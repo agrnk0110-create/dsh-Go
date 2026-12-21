@@ -1187,6 +1187,7 @@ class RemoteAccount {
     Duration healthInterval = const Duration(seconds: 25),
     Duration healthTimeout = const Duration(seconds: 10),
     DshTracer? tracer,
+    bool relayOnly = false,
   }) async {
     final epoch = ++_connectEpoch;
     void requireCurrent() {
@@ -1207,7 +1208,15 @@ class RemoteAccount {
     late final RemoteTunnelCarrier carrier;
     carrier = RemoteTunnelCarrier(
       hostId: host.id,
-      open: (last) => _openHostSession(host, last, confirmNewHost, historyMode, () => carrier.isClosed, carrier.states),
+      open: (last) => _openHostSession(
+        host,
+        last,
+        confirmNewHost,
+        historyMode,
+        () => carrier.isClosed,
+        carrier.states,
+        relayOnly: relayOnly,
+      ),
       healthInterval: healthInterval,
       healthTimeout: healthTimeout,
       tracer: tracer,
@@ -1251,14 +1260,77 @@ class RemoteAccount {
     }
   }
 
+  /// Measures one relay-only opening and closes it again.
+  ///
+  /// The Server allows one connection per client device: a second
+  /// `connect.request` replaces the current connection. To keep a probe from
+  /// interrupting a live session, this refuses with `CONNECTION_IN_USE` while
+  /// this account has an active connection.
+  Future<Duration> probeHostRelayOnly(
+    RemoteHost host, {
+    HostTrustPrompt? confirmNewHost,
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
+    await _restore();
+    if (_active != null) {
+      throw const RemoteConnectException(
+        RemoteFailure('CONNECTION_IN_USE', 'A remote connection is already active.', retryable: false),
+      );
+    }
+    final identity = _identity;
+    final credentials = _credentials;
+    if (identity == null || credentials == null) {
+      throw const RemoteConnectException(
+        RemoteFailure('ACCOUNT_AUTH_REQUIRED', 'Sign in to the remote Server first.', retryable: false),
+      );
+    }
+    final route = _GatewayRoute(this, credentials, host.id, claim: false);
+    final states = StreamController<RemoteConnectionState>.broadcast();
+    var cancelled = false;
+    var timedOut = false;
+    final stopwatch = Stopwatch()..start();
+    final opening = _openHostSessionOnce(
+      host,
+      null,
+      confirmNewHost,
+      _HistoryMode(false),
+      () => cancelled,
+      states.stream,
+      identity,
+      route,
+      relayOnly: true,
+    );
+    // A timed-out opening can still finish later; never leak its session.
+    unawaited(
+      opening.then((late) async {
+        if (timedOut) await late.rpc.close();
+      }, onError: (Object _) {}),
+    );
+    RemoteHostSession? session;
+    try {
+      session = await opening.timeout(timeout);
+      stopwatch.stop();
+      return stopwatch.elapsed;
+    } on TimeoutException {
+      timedOut = true;
+      cancelled = true;
+      throw const RemoteConnectException(RemoteFailure('RPC_TIMEOUT', 'The relay probe timed out.', retryable: true));
+    } finally {
+      cancelled = true;
+      await session?.rpc.close();
+      await states.close();
+    }
+  }
+
   Future<RemoteHostSession> _openHostSession(
     RemoteHost host,
     RemoteFailure? previous,
     HostTrustPrompt? confirm,
     _HistoryMode historyMode,
     bool Function() isCancelled,
-    Stream<RemoteConnectionState> ownerStates,
-  ) async {
+    Stream<RemoteConnectionState> ownerStates, {
+    bool relayOnly = false,
+  }) async {
     final identity = _identity;
     final credentials = _credentials;
     if (identity == null || credentials == null) {
@@ -1269,7 +1341,17 @@ class RemoteAccount {
     final route = _GatewayRoute(this, credentials, host.id);
     bool cancelled() => isCancelled() || _identity != identity || _credentials?.account != credentials.account;
     try {
-      return await _openHostSessionOnce(host, previous, confirm, historyMode, cancelled, ownerStates, identity, route);
+      return await _openHostSessionOnce(
+        host,
+        previous,
+        confirm,
+        historyMode,
+        cancelled,
+        ownerStates,
+        identity,
+        route,
+        relayOnly: relayOnly,
+      );
     } on Object catch (error) {
       final exception = _asConnectException(error);
       // A dead cached gateway may never send a migration hint. Let the mux
@@ -1287,8 +1369,9 @@ class RemoteAccount {
     bool Function() isCancelled,
     Stream<RemoteConnectionState> ownerStates,
     _Identity identity,
-    _GatewayRoute route,
-  ) async {
+    _GatewayRoute route, {
+    bool relayOnly = false,
+  }) async {
     final staleToken = previous?.code == 'TOKEN_EXPIRED' || previous?.code == 'AUTH_INVALID';
     var token = await accessToken(forceRefresh: staleToken);
 
@@ -1315,18 +1398,19 @@ class RemoteAccount {
 
     // 2. Data plane: direct when enabled and negotiated, else the Relay
     // (refresh once when the token is refused).
-    route.gateway = await route.load() ??
+    route.gateway =
+        await route.load() ??
         await _withToken((current) {
           token = current;
           return api.discoverHostGateway(current, host.id);
         });
     _TransportSelection selection;
     try {
-      selection = await _connectTransport(token, route, isCancelled);
+      selection = await _connectTransport(token, route, isCancelled, relayOnly: relayOnly);
     } on RemoteTransportException catch (error) {
       if (error.code != 'AUTH_INVALID' && error.code != 'TOKEN_EXPIRED') rethrow;
       token = await accessToken(forceRefresh: true);
-      selection = await _connectTransport(token, route, isCancelled);
+      selection = await _connectTransport(token, route, isCancelled, relayOnly: relayOnly);
     }
     final transport = selection.transport;
     if (isCancelled()) {
@@ -1501,9 +1585,17 @@ class RemoteAccount {
   /// tunnel). An unopened RTC failure can select Relay on that same tunnel.
   /// Noise starts only after selection. Recent failures skip the bad path
   /// for 45 seconds; a changed native network hint clears that cooldown.
-  Future<_TransportSelection> _connectTransport(String token, _GatewayRoute route, bool Function() isCancelled) async {
+  Future<_TransportSelection> _connectTransport(
+    String token,
+    _GatewayRoute route,
+    bool Function() isCancelled, {
+    bool relayOnly = false,
+  }) async {
     final hostId = route.hostId;
     final connector = peerConnector;
+    if (relayOnly) {
+      return _TransportSelection(await _connectRelay(token, route, isCancelled: isCancelled), null);
+    }
     if (connector == null) {
       return _TransportSelection(
         await _connectRelay(token, route, isCancelled: isCancelled),

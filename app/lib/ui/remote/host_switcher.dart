@@ -10,6 +10,7 @@ import '../../runtime/runtime_state.dart';
 import '../../state/computers_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
+import '../../state/settings_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
@@ -93,8 +94,14 @@ class HostSheet extends ConsumerWidget {
     final computers = ref.watch(computersProvider.select((s) => s.computers));
     final onThisComputer = ref.watch(thisHostPlaceProvider) != null;
     final account = ref.watch(relayAccountProvider).value;
-    final relayHosts = account?.signedIn == true ? account!.hosts : const <RelayHost>[];
+    // A service-line host that learned its DSH Remote device ID appears once,
+    // as the service-line host; its relay twin is the same Mac.
+    final linkedRelayIds = linkedRelayHostIds(ssh);
+    final relayHosts = account?.signedIn == true
+        ? account!.hosts.where((h) => !linkedRelayIds.contains(h.id)).toList()
+        : const <RelayHost>[];
     final companion = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.companion)));
+    final showAgentEngine = ref.watch(settingsProvider.select((s) => s.hostSheetAgentEngine));
 
     Future<void> pick(HostRef host) async {
       if (host == active) {
@@ -158,7 +165,7 @@ class HostSheet extends ConsumerWidget {
                     _HostRow(
                       host: HostRef.ssh(h.id),
                       title: h.name,
-                      subtitle: 'SSH · ${h.address}',
+                      subtitle: h.serviceUrl != null ? serviceLineProviderName(h.serviceUrl) : 'SSH · ${h.address}',
                       active: active == HostRef.ssh(h.id),
                       onTap: () => pick(HostRef.ssh(h.id)),
                     ),
@@ -183,7 +190,7 @@ class HostSheet extends ConsumerWidget {
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
                   ),
                 ),
-              const AgentBackendSection(),
+              if (showAgentEngine) const AgentBackendSection(),
               SheetGroup(
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                 children: [

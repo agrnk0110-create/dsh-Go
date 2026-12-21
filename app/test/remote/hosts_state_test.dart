@@ -152,7 +152,10 @@ void main() {
       await loaded(c);
       final hosts = c.read(hostsProvider.notifier);
       final config = sampleSsh.copyWith(dshMode: SshDshMode.attachOnly, remotePort: 4080);
-      await hosts.saveSsh(config, secrets: const SshSecrets(password: 'pw', attachToken: 'synthetic-token'));
+      await hosts.saveSsh(
+        config,
+        secrets: const SshSecrets(password: 'pw', attachToken: 'synthetic-token'),
+      );
       final raw = (await SharedPreferences.getInstance()).getString(HostsController.prefsKey)!;
       expect(raw, isNot(contains('synthetic-token')));
       expect((await hosts.loadSecrets(config.id)).attachToken, 'synthetic-token');
@@ -214,7 +217,11 @@ void main() {
       final c = container();
       await loaded(c);
       final hosts = c.read(hostsProvider.notifier);
-      await hosts.saveSsh(sampleSsh, secrets: const SshSecrets(password: 'pw'));
+      await hosts.saveSsh(
+        sampleSsh,
+        secrets: const SshSecrets(password: 'pw', serviceCookie: '{"name":"session"}'),
+      );
+      expect(secrets.values[SshSecrets.serviceCookieKey(sampleSsh.id)], isNotNull);
       c.read(activeHostProvider.notifier).select(HostRef.ssh(sampleSsh.id));
       await hosts.removeSsh(sampleSsh.id);
       expect(c.read(hostsProvider).ssh, isEmpty);

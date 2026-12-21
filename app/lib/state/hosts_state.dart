@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
+import 'package:dsh_client/dsh_client.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -19,6 +21,7 @@ import '../remote/ssh/ssh_host_config.dart';
 import '../remote/ssh/ssh_transport.dart';
 import 'sessions_state.dart';
 import 'read_list_epoch.dart';
+import '../runtime/runtime_state.dart' show localRuntimeProvider;
 
 export '../remote/link_status.dart' show HostLinkStatus, HostLinkPhase, HostLinkStep, HostLinkError, HostLinkErrorKind;
 export '../remote/ssh/ssh_transport.dart' show PresentedHostKey;
@@ -118,6 +121,64 @@ class HostsState {
       if (h.id == id) return h;
     }
     return null;
+  }
+}
+
+/// A service-line record's DSH Remote host ID, when it is usable for matching.
+String? serviceRelayHostId(SshHostConfig host) {
+  if ((host.serviceUrl ?? '').trim().isEmpty) return null;
+  final id = host.relayHostId?.trim();
+  return (id == null || id.isEmpty) ? null : id;
+}
+
+/// DSH Remote host IDs that are already represented by a service-line record.
+Set<String> linkedRelayHostIds(Iterable<SshHostConfig> ssh) => {
+  for (final host in ssh)
+    if (serviceRelayHostId(host) case final id?) id,
+};
+
+/// The service-line record for a DSH Remote host, if one has been linked.
+SshHostConfig? linkedServiceHost(Iterable<SshHostConfig> ssh, String relayHostId) {
+  for (final host in ssh) {
+    if (serviceRelayHostId(host) == relayHostId) return host;
+  }
+  return null;
+}
+
+String _hostSegment(HostRef host) => '${host.kind.name}.${host.id}';
+String _hostKey(HostRef host) => '${host.kind.name}:${host.id}';
+
+/// Moves local, per-host state from a relay host to its service-line record.
+/// Called once when the two records are recognized as the same computer.
+/// Existing target keys win; this never deletes the relay host on the server.
+Future<void> migrateHostLocalPrefs(HostRef from, HostRef to) async {
+  if (from == to) return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final fromSeg = '.${_hostSegment(from)}';
+    final toSeg = '.${_hostSegment(to)}';
+    for (final key in prefs.getKeys().toList()) {
+      if (key == 'last_session_selection') {
+        final raw = prefs.getString(key);
+        if (raw == null) continue;
+        final map = jsonDecode(raw);
+        if (map is Map && map['host'] == _hostKey(from)) {
+          await prefs.setString(key, jsonEncode({...map, 'host': _hostKey(to)}));
+        }
+        continue;
+      }
+      if (!key.contains(fromSeg)) continue;
+      final target = key.replaceAll(fromSeg, toSeg);
+      if (prefs.containsKey(target)) {
+        await prefs.remove(key);
+      } else {
+        final value = prefs.get(key);
+        if (value is String) await prefs.setString(target, value);
+        await prefs.remove(key);
+      }
+    }
+  } catch (_) {
+    // A preferences failure must not block the host from connecting.
   }
 }
 
@@ -227,6 +288,76 @@ class HostsController extends Notifier<HostsState> {
       SshSecrets.attachTokenKey(id),
       config.dshMode == SshDshMode.attachOnly ? secrets.attachToken?.trim() : null,
     );
+    // Service-line session cookie: keep it with the other host credentials.
+    // `_writeSecrets` runs for SSH edits too; leaving null untouched avoids
+    // wiping the cookie when only an unrelated field changes.
+    if (secrets.serviceCookie != null) {
+      await put(SshSecrets.serviceCookieKey(id), secrets.serviceCookie);
+    }
+  }
+
+  /// Persists the 30-day DSH Web session cookie after the first token login.
+  Future<void> saveServiceCookie(String id, String cookieJson) async {
+    await _secrets.write(SshSecrets.serviceCookieKey(id), cookieJson);
+  }
+
+  /// Applies the live service-line settings a connected host answered
+  /// (`GET /dsh-go/v1/service-line`): changed addresses and, after a
+  /// `dsh web` restart, the rotated launch token. Fields the answer omits are
+  /// kept. A changed address changes [SshHostConfig.connectionKey] and so
+  /// reconnects; a token-only change just updates the stored secret.
+  Future<void> applyServiceLineSync(String id, ServiceLineSync update) async {
+    if (!await _waitForSnapshot()) return;
+    final current = state.sshById(id);
+    if (current == null) return;
+    String? latest(String? current, String? incoming) {
+      final value = incoming?.trim();
+      return (value == null || value.isEmpty) ? current : value;
+    }
+
+    final next = current.copyWith(
+      serviceUrl: latest(current.serviceUrl, update.url),
+      serviceLanUrl: latest(current.serviceLanUrl, update.lanUrl),
+      serviceIpv6Url: latest(current.serviceIpv6Url, update.ipv6Url),
+      serviceZeroNewsUrl: latest(current.serviceZeroNewsUrl, update.zeroNewsUrl),
+      relayHostId: () {
+        final incoming = update.hostId?.trim();
+        return (incoming == null || incoming.isEmpty) ? current.relayHostId : incoming;
+      },
+    );
+    final token = update.token?.trim();
+    if (token != null && token.isNotEmpty) {
+      final stored = await loadSecrets(id);
+      if (stored.attachToken?.trim() != token) {
+        await _secrets.write(SshSecrets.attachTokenKey(id), token);
+      }
+    }
+    if (next != current) {
+      await _saveLoaded(next);
+      if (next.relayHostId != current.relayHostId) await _adoptActiveRelay(next);
+    }
+  }
+
+  /// If the person is still on the DSH Remote record of this computer while
+  /// its service-line record learns the hostId, move them onto the merged
+  /// record without dropping the open conversation.
+  Future<void> _adoptActiveRelay(SshHostConfig host) async {
+    final relayId = serviceRelayHostId(host);
+    if (relayId == null) return;
+    final active = ref.read(activeHostProvider);
+    if (active.kind != HostKind.relay || active.id != relayId) return;
+    await migrateHostLocalPrefs(active, HostRef.ssh(host.id));
+    if (!ref.mounted) return;
+    ref.read(activeHostProvider.notifier).adopt(HostRef.ssh(host.id));
+  }
+
+  /// Drop only the DSH Remote link. The line, its credentials and the remote
+  /// host in the DSH Remote account stay in place.
+  Future<bool> unlinkRelayHost(String id) async {
+    if (!await _waitForSnapshot()) return false;
+    final host = state.sshById(id);
+    if (host == null || host.relayHostId == null) return false;
+    return _saveLoaded(host.copyWith(relayHostId: () => null));
   }
 
   /// Editors need a complete read before writing the loaded credentials back.
@@ -245,6 +376,7 @@ class HostsController extends Notifier<HostsState> {
       privateKey: await get(SshSecrets.privateKeyKey(id)),
       passphrase: await get(SshSecrets.passphraseKey(id)),
       attachToken: await get(SshSecrets.attachTokenKey(id)),
+      serviceCookie: await get(SshSecrets.serviceCookieKey(id)),
     );
   }
 
@@ -258,6 +390,7 @@ class HostsController extends Notifier<HostsState> {
       SshSecrets.privateKeyKey(id),
       SshSecrets.passphraseKey(id),
       SshSecrets.attachTokenKey(id),
+      SshSecrets.serviceCookieKey(id),
     ]) {
       try {
         await _secrets.delete(key);
@@ -390,11 +523,22 @@ class ActiveHostController extends Notifier<HostRef> {
       final fallback = ref.read(defaultHostProvider);
       final raw = prefs.getString(prefsKey);
       final decoded = HostRef.decode(raw, fallback);
-      final restored = _normalize(decoded);
+      var restored = _normalize(decoded);
       if (restored != decoded && raw != null) {
         unawaited(prefs.setString(prefsKey, restored.encode()).catchError((_) => false));
       }
       final autoConnect = prefs.getBool(RemoteAutoConnectController.prefsKey) ?? true;
+      if (autoConnect && restored.kind == HostKind.relay) {
+        await owner.read(hostsProvider.notifier).ready;
+        if (!owner.mounted) return;
+        final linked = linkedServiceHost(owner.read(hostsProvider).ssh, restored.id);
+        if (linked != null) {
+          await migrateHostLocalPrefs(restored, HostRef.ssh(linked.id));
+          if (!owner.mounted) return;
+          restored = HostRef.ssh(linked.id);
+          await prefs.setString(prefsKey, restored.encode());
+        }
+      }
       if (!_touched && owner.mounted && autoConnect) state = restored;
     } catch (_) {
       // No preferences backend (tests): stay on 本机.
@@ -409,7 +553,29 @@ class ActiveHostController extends Notifier<HostRef> {
     if (normalized == state && normalized.name == state.name) return;
     final changed = normalized != state;
     state = normalized;
-    if (changed) ref.read(currentSessionProvider.notifier).select(null);
+    if (changed) {
+      ref.read(currentSessionProvider.notifier).select(null);
+      // The on-device engine is a second DSH on this phone. It is not needed
+      // while a remote host is active, so stop it when switching away.
+      if (!normalized.isLocal) {
+        unawaited(ref.read(localRuntimeProvider.notifier).stop().catchError((_) {}));
+      }
+    }
+    unawaited(
+      SharedPreferences.getInstance()
+          .then((prefs) => prefs.setString(prefsKey, normalized.encode()))
+          .catchError((_) => false),
+    );
+  }
+
+  /// Moves onto an equivalent record after [migrateHostLocalPrefs] has kept
+  /// the conversation. Unlike [select] this does not clear the open session.
+  void adopt(HostRef host) {
+    final normalized = _normalize(host);
+    _touched = true;
+    if (normalized == state) return;
+    state = normalized;
+    if (!normalized.isLocal) unawaited(ref.read(localRuntimeProvider.notifier).stop().catchError((_) {}));
     unawaited(
       SharedPreferences.getInstance()
           .then((prefs) => prefs.setString(prefsKey, normalized.encode()))

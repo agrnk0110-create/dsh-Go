@@ -283,5 +283,8 @@
   "agentStartupNote": "Saved per host. Switching chats or opening history won't overwrite this.",
   "agentStartupLastUsed": "Follow last used",
   "agentStartupLastUsedSubtitle": "Reopen whichever engine you used last",
-  "agentStartupUnavailable": "Not currently detected"
+  "agentStartupUnavailable": "Not currently detected",
+  "hostSheetAgentEngine": "Show Agent engine when switching hosts",
+  "hostSheetAgentEngineHint": "Off hides the Agent engine group from the Switch host sheet. You can still change engines on the Agent page in Settings.",
+  "searchKwHostSheetAgentEngine": "switch host,host switcher,host sheet,agent engine,engine,engine picker,hide,show"
 }

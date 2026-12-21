@@ -350,6 +350,8 @@ class _RootGateState extends ConsumerState<RootGate> {
     _autoStartDone = true;
     final settings = ref.read(settingsProvider);
     if (!settings.autoStartLocal) return;
+    // A remote host is in use: do not start a second engine on this phone.
+    if (!ref.read(activeHostProvider).isLocal) return;
     final status = ref.read(localRuntimeProvider).status;
     // After repeated crashes with automatic safe mode off, the failure card
     // waits for the user instead of starting again.

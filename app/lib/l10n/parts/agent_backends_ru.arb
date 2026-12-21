@@ -162,5 +162,8 @@
   "agentStartupNote": "Сохраняется для каждого хоста. Смена чата или открытие истории не перезапишут настройку.",
   "agentStartupLastUsed": "Как в прошлый раз",
   "agentStartupLastUsedSubtitle": "Открывать последний использованный движок",
-  "agentStartupUnavailable": "Сейчас не обнаружен"
+  "agentStartupUnavailable": "Сейчас не обнаружен",
+  "hostSheetAgentEngine": "Показывать движок Agent при смене хоста",
+  "hostSheetAgentEngineHint": "Если выключено, группа «Движок Agent» скрывается в панели смены хоста. Движок по-прежнему можно сменить на странице «Agent» в настройках.",
+  "searchKwHostSheetAgentEngine": "смена хоста,переключатель хостов,движок,движок agent,agent,движок выбор,скрыть,показать"
 }

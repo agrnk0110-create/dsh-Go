@@ -11,6 +11,7 @@ import '../remote/computer/computer_road.dart';
 import '../remote/link_status.dart';
 import '../remote/network_watch.dart';
 import '../remote/relay/relay_backend.dart';
+import '../remote/service/service_host_link.dart';
 import '../remote/ssh/ssh_link.dart';
 import '../remote/ssh/ssh_transport.dart';
 import '../runtime/runtime_bridge.dart';
@@ -253,6 +254,24 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
       final key = ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.connectionKey));
       if (key == null) return null;
       final config = ref.read(hostsProvider).sshById(host.id)!;
+      if (config.serviceUrl != null) {
+        // 服务商线路：HTTPS 直连 DSH Web，不经过 SSH / WebRTC。
+        final relayBackend = ref.watch(relayBackendProvider);
+        final line = ServiceHostLink(
+          config: config,
+          loadSecrets: () => ref.read(hostsProvider.notifier).loadSecrets(host.id),
+          saveCookie: (cookie) => ref.read(hostsProvider.notifier).saveServiceCookie(host.id, cookie),
+          onServiceLineSync: (sync) => ref.read(hostsProvider.notifier).applyServiceLineSync(host.id, sync),
+          relayBackend: relayBackend,
+          kicks: ref.read(networkKicksProvider),
+        );
+        ref.listen(hostsProvider.select((s) => s.sshById(host.id)), (_, next) {
+          if (next != null && next.connectionKey == line.config.connectionKey) line.updateConfig(next);
+        });
+        _observeRemoteLink(ref, line, HostKind.ssh);
+        ref.onDispose(() => unawaited(line.close()));
+        return line;
+      }
       final link = ref.read(sshLinkFactoryProvider)(ref, config);
       // Renames, cwd and re-pinned keys apply in place.
       ref.listen(hostsProvider.select((s) => s.sshById(host.id)), (_, next) {
