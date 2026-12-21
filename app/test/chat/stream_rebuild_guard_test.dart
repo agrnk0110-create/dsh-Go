@@ -348,6 +348,58 @@ void main() {
     await streamText(tester);
   });
 
+  testWidgets('a long live draft publishes on the slower window', (tester) async {
+    final g = _Guard();
+    addTearDown(g.dispose);
+    await g.mount(tester);
+    g.snapshot();
+    await g.settle(tester);
+    g.startStream();
+    g.chunk(const TextDeltaChunk(0, '开始'));
+    await g.settle(tester);
+    String draft() => g.state.items.whereType<AssistantChatItem>().last.text;
+    expect(draft(), '开始');
+
+    // A short draft still publishes on the 32 ms window.
+    g.chunk(const TextDeltaChunk(0, '短'));
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(draft(), '开始短');
+
+    // Past 2000 characters the draft waits for the 100 ms window.
+    g.chunk(TextDeltaChunk(0, '字' * 2000));
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(draft(), '开始短', reason: 'a long draft must not publish on the short window');
+    await tester.pump(const Duration(milliseconds: 68));
+    expect(draft().length, 2003);
+
+    // Still long: the next delta again waits the full window.
+    g.chunk(const TextDeltaChunk(0, '续'));
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(draft().length, 2003);
+    await tester.pump(const Duration(milliseconds: 68));
+    expect(draft().endsWith('续'), isTrue);
+    await g.unmount(tester);
+  });
+
+  testWidgets('long reasoning takes the slower window too', (tester) async {
+    final g = _Guard();
+    addTearDown(g.dispose);
+    await g.mount(tester);
+    g.snapshot();
+    await g.settle(tester);
+    g.startStream();
+    g.chunk(const ReasoningDeltaChunk(0, '想'));
+    await g.settle(tester);
+    expect(g.state.items.whereType<AssistantChatItem>().last.reasoning, '想');
+
+    g.chunk(ReasoningDeltaChunk(0, '思' * 2000));
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(g.state.items.whereType<AssistantChatItem>().last.reasoning, '想');
+    await tester.pump(const Duration(milliseconds: 68));
+    expect(g.state.items.whereType<AssistantChatItem>().last.reasoning.length, 2001);
+    await g.unmount(tester);
+  });
+
   testWidgets('a streaming reply with queued messages derives no rows per delta', (tester) async {
     await streamText(tester, queued: ['排队一', '排队二']);
   });
