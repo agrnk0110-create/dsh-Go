@@ -1,3 +1,5 @@
+import '../ssh/ssh_host_config.dart';
+
 /// The QR the DSH desktop Remote plugin shows for a ZeroNews HTTPS service
 /// line. Scanning it should be enough: the phone never asks for the address or
 /// the one-time login token.
@@ -98,4 +100,22 @@ class ServiceLineOffer {
     }
     return Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null, path: path);
   }
+}
+
+/// Whether the saved service-line [host] is the computer this QR belongs to.
+/// A new tunnel gives the same computer a new HTTPS host name; the LAN or IPv6
+/// address, or the same base URL, still identifies it.
+bool serviceLineMatchesOffer(SshHostConfig host, ServiceLineOffer offer) {
+  if (host.serviceUrl == null) return false;
+  if (host.host == offer.baseUri.host) return true;
+  final offered = {
+    offer.baseUri.toString(),
+    if (offer.lanUri != null) offer.lanUri.toString(),
+    if (offer.ipv6Uri != null) offer.ipv6Uri.toString(),
+    if (offer.zeroNewsUri != null) offer.zeroNewsUri.toString(),
+  };
+  return offered.contains(host.serviceUrl) ||
+      offered.contains(host.serviceLanUrl) ||
+      offered.contains(host.serviceIpv6Url) ||
+      offered.contains(host.serviceZeroNewsUrl);
 }

@@ -120,6 +120,105 @@ void main() {
   });
 
   group('service-line / DSH Remote host merge', () {
+    SshHostConfig serviceHost(String id, String host, {String? relayHostId, String? lanUrl}) => SshHostConfig(
+      id: id,
+      name: 'AL.local',
+      host: host,
+      user: 'web',
+      dshMode: SshDshMode.attachOnly,
+      serviceUrl: 'https://$host',
+      serviceLanUrl: lanUrl,
+      relayHostId: relayHostId,
+    );
+
+    test('loading folds the same computer from another address into the record in use', () async {
+      final old = serviceHost('ssh-old', 'old.example', relayHostId: 'mac');
+      final active = serviceHost('ssh-active', 'new.example', relayHostId: 'mac', lanUrl: 'http://192.168.1.20:53691');
+      SharedPreferences.setMockInitialValues({
+        HostsController.prefsKey: jsonEncode([old.toJson(), active.toJson()]),
+        ActiveHostController.prefsKey: HostRef.ssh(active.id).encode(),
+        'workspaces.ssh.${old.id}': '["w1"]',
+        'workspaces.ssh.${active.id}': '["w2"]',
+      });
+      final c = container();
+      await loaded(c);
+
+      final only = c.read(hostsProvider).ssh.single;
+      expect(only.id, active.id);
+      expect(only.relayHostId, 'mac');
+      expect(only.serviceLanUrl, 'http://192.168.1.20:53691');
+      final prefs = await SharedPreferences.getInstance();
+      expect((jsonDecode(prefs.getString(HostsController.prefsKey)!) as List), hasLength(1));
+      expect(prefs.getString('workspaces.ssh.${active.id}'), '["w2"]');
+      expect(prefs.containsKey('workspaces.ssh.${old.id}'), isFalse);
+      expect(prefs.getString(ActiveHostController.prefsKey), HostRef.ssh(active.id).encode());
+    });
+
+    test('two service records with different hostIds are different computers', () async {
+      final a = serviceHost('ssh-a', 'a.example', relayHostId: 'mac');
+      final b = serviceHost('ssh-b', 'b.example', relayHostId: 'other-mac');
+      SharedPreferences.setMockInitialValues({
+        HostsController.prefsKey: jsonEncode([a.toJson(), b.toJson()]),
+      });
+      final c = container();
+      await loaded(c);
+      expect(c.read(hostsProvider).ssh.map((h) => h.id), ['ssh-a', 'ssh-b']);
+    });
+
+    test('a synced hostId folds the duplicate added from a new address', () async {
+      final old = serviceHost('ssh-old', 'old.example', relayHostId: 'mac');
+      final next = serviceHost('ssh-next', 'new.example');
+      SharedPreferences.setMockInitialValues({
+        HostsController.prefsKey: jsonEncode([old.toJson(), next.toJson()]),
+        ActiveHostController.prefsKey: HostRef.ssh(next.id).encode(),
+        'workspaces.ssh.${old.id}': '["w1"]',
+      });
+      secrets.values[SshSecrets.attachTokenKey(old.id)] = 'old-token';
+      secrets.values[SshSecrets.serviceCookieKey(old.id)] = 'old-cookie';
+      secrets.values[SshSecrets.attachTokenKey(next.id)] = 'new-token';
+      final c = container();
+      await loaded(c);
+      await c.read(activeHostProvider.notifier).ready;
+
+      await c.read(hostsProvider.notifier).applyServiceLineSync(next.id, const ServiceLineSync(hostId: 'mac'));
+
+      final only = c.read(hostsProvider).ssh.single;
+      expect(only.id, next.id);
+      expect(only.relayHostId, 'mac');
+      expect(secrets.values[SshSecrets.attachTokenKey(next.id)], 'new-token');
+      expect(secrets.values[SshSecrets.serviceCookieKey(next.id)], 'old-cookie');
+      expect(secrets.values.containsKey(SshSecrets.attachTokenKey(old.id)), isFalse);
+      expect(secrets.values.containsKey(SshSecrets.serviceCookieKey(old.id)), isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('workspaces.ssh.${next.id}'), '["w1"]');
+      expect(prefs.containsKey('workspaces.ssh.${old.id}'), isFalse);
+      expect(c.read(activeHostProvider), HostRef.ssh(next.id));
+    });
+
+    test('merging the record in use follows it, without clearing the open chat', () async {
+      final old = serviceHost('ssh-old', 'old.example', relayHostId: 'mac');
+      final next = serviceHost('ssh-next', 'new.example');
+      SharedPreferences.setMockInitialValues({
+        HostsController.prefsKey: jsonEncode([old.toJson(), next.toJson()]),
+        ActiveHostController.prefsKey: HostRef.ssh(old.id).encode(),
+        'last_session_selection': jsonEncode({'host': 'ssh:${old.id}', 'sessionId': 's1'}),
+      });
+      final c = container();
+      await loaded(c);
+      await c.read(activeHostProvider.notifier).ready;
+      expect(c.read(activeHostProvider), HostRef.ssh(old.id));
+      c.read(currentSessionProvider.notifier).select('s1');
+
+      await c.read(hostsProvider.notifier).applyServiceLineSync(next.id, const ServiceLineSync(hostId: 'mac'));
+
+      expect(c.read(hostsProvider).ssh.single.id, next.id);
+      expect(c.read(activeHostProvider), HostRef.ssh(next.id));
+      expect(c.read(currentSessionProvider), 's1');
+      final prefs = await SharedPreferences.getInstance();
+      final selection = jsonDecode(prefs.getString('last_session_selection')!) as Map<String, dynamic>;
+      expect(selection['host'], 'ssh:${next.id}');
+    });
+
     test('a synced hostId links the records and survives a later partial sync', () async {
       final c = container();
       await loaded(c);

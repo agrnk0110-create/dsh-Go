@@ -132,11 +132,7 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
       // Re-scanning the same computer refreshes that host instead of adding a
       // second "Mac 的 DSH" row; duplicate records from older builds are
       // folded into the first one too.
-      final known = ref
-          .read(hostsProvider)
-          .ssh
-          .where((h) => h.serviceUrl != null && h.host == offer.baseUri.host)
-          .toList();
+      final known = ref.read(hostsProvider).ssh.where((h) => serviceLineMatchesOffer(h, offer)).toList();
       final SshHostConfig config;
       if (known.isNotEmpty) {
         final old = known.first;

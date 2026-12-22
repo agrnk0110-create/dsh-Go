@@ -145,6 +145,52 @@ SshHostConfig? linkedServiceHost(Iterable<SshHostConfig> ssh, String relayHostId
   return null;
 }
 
+/// One computer has one service-line record. Adding the same computer from a
+/// new address (another tunnel) saves a second record, but once both records
+/// know the DSH Remote hostId they are provably the same computer. Keep the
+/// record in use ([preferId]) or else the newer one, and fill the routes it is
+/// missing from the records folded into it.
+({List<SshHostConfig> hosts, Map<String, String> mergedInto}) mergeServiceLines(
+  List<SshHostConfig> ssh, {
+  String? preferId,
+}) {
+  final byHost = <String, List<SshHostConfig>>{};
+  for (final host in ssh) {
+    final id = serviceRelayHostId(host);
+    if (id != null) (byHost[id] ??= []).add(host);
+  }
+  final mergedInto = <String, String>{};
+  final hosts = <SshHostConfig>[];
+  for (final host in ssh) {
+    final group = byHost[serviceRelayHostId(host)];
+    if (group == null || group.length < 2) {
+      hosts.add(host);
+      continue;
+    }
+    final keep = group.firstWhere((h) => h.id == preferId, orElse: () => group.last);
+    if (host.id != keep.id) {
+      mergedInto[host.id] = keep.id;
+      continue;
+    }
+    var merged = host;
+    for (final other in group) {
+      if (other.id != host.id) merged = _fillServiceRoutes(merged, other);
+    }
+    hosts.add(merged);
+  }
+  return (hosts: hosts, mergedInto: mergedInto);
+}
+
+SshHostConfig _fillServiceRoutes(SshHostConfig into, SshHostConfig from) {
+  String? pick(String? mine, String? theirs) => (mine ?? '').trim().isEmpty ? theirs : mine;
+  return into.copyWith(
+    serviceUrl: pick(into.serviceUrl, from.serviceUrl),
+    serviceLanUrl: pick(into.serviceLanUrl, from.serviceLanUrl),
+    serviceIpv6Url: pick(into.serviceIpv6Url, from.serviceIpv6Url),
+    serviceZeroNewsUrl: pick(into.serviceZeroNewsUrl, from.serviceZeroNewsUrl),
+  );
+}
+
 String _hostSegment(HostRef host) => '${host.kind.name}.${host.id}';
 String _hostKey(HostRef host) => '${host.kind.name}:${host.id}';
 
@@ -200,9 +246,11 @@ class HostsController extends Notifier<HostsState> {
 
   Future<void> _load() async {
     final owner = ref;
+    final SharedPreferences prefs;
     final String? raw;
     try {
-      raw = (await SharedPreferences.getInstance()).getString(prefsKey);
+      prefs = await SharedPreferences.getInstance();
+      raw = prefs.getString(prefsKey);
     } catch (error, stack) {
       // An unreadable store may still contain hosts. Keep that distinct from a missing host.
       if (owner.mounted) {
@@ -221,7 +269,20 @@ class HostsController extends Notifier<HostsState> {
     } catch (_) {
       // Keep the existing fallback for corrupt JSON in a readable store.
     }
+
+    // The same computer may have been added again from a new address; its
+    // synced hostId exposes the duplicate. Keep the record the person is on.
+    String? activeSshId;
+    try {
+      final active = jsonDecode(prefs.getString(ActiveHostController.prefsKey) ?? '');
+      if (active is Map && active['kind'] == HostKind.ssh.name && active['id'] is String) {
+        activeSshId = active['id'] as String;
+      }
+    } catch (_) {}
+    final merged = mergeServiceLines(hosts, preferId: activeSshId);
+    hosts = merged.hosts;
     if (owner.mounted) state = HostsState(ssh: hosts, loaded: true);
+    if (merged.mergedInto.isNotEmpty) await _absorbMergedHosts(merged.mergedInto);
   }
 
   Future<bool> _waitForSnapshot() async {
@@ -336,6 +397,61 @@ class HostsController extends Notifier<HostsState> {
       await _saveLoaded(next);
       if (next.relayHostId != current.relayHostId) await _adoptActiveRelay(next);
     }
+    // A new scan only recognises a record by its host name, so a record of
+    // the same computer from another address stays behind until its hostId
+    // arrives here.
+    await _mergeServiceLinesInto(next.id);
+  }
+
+  Future<void> _mergeServiceLinesInto(String keepId) async {
+    if (!await _waitForSnapshot()) return;
+    final merged = mergeServiceLines(state.ssh, preferId: keepId);
+    if (merged.mergedInto.isEmpty) return;
+    state = HostsState(ssh: List.unmodifiable(merged.hosts), loaded: true);
+    await _absorbMergedHosts(merged.mergedInto);
+  }
+
+  /// Companion cleanup for [mergeServiceLines]: save the remaining records and
+  /// move the dropped record's local state to the one that stayed. Secrets are
+  /// copied first, so a failed delete leaves no working record without them.
+  Future<void> _absorbMergedHosts(Map<String, String> mergedInto) async {
+    await _persist(state.ssh);
+    final active = ref.read(activeHostProvider);
+    for (final MapEntry(key: from, value: to) in mergedInto.entries) {
+      await migrateHostLocalPrefs(HostRef.ssh(from), HostRef.ssh(to));
+      await _moveServiceSecrets(to, from);
+      await _deleteSecrets(from);
+      if (!ref.mounted) return;
+      if (active == HostRef.ssh(from)) {
+        ref.read(activeHostProvider.notifier).adopt(HostRef.ssh(to));
+      }
+    }
+  }
+
+  /// Service-line records only use the launch token and the session cookie.
+  Future<void> _moveServiceSecrets(String toId, String fromId) async {
+    for (final key in [SshSecrets.attachTokenKey, SshSecrets.serviceCookieKey]) {
+      try {
+        final mine = await _secrets.read(key(toId));
+        if (mine != null && mine.isNotEmpty) continue;
+        final theirs = await _secrets.read(key(fromId));
+        if (theirs != null && theirs.isNotEmpty) await _secrets.write(key(toId), theirs);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _deleteSecrets(String id) async {
+    for (final key in [
+      SshSecrets.passwordKey(id),
+      SshSecrets.privateKeyKey(id),
+      SshSecrets.passphraseKey(id),
+      SshSecrets.attachTokenKey(id),
+      SshSecrets.serviceCookieKey(id),
+    ]) {
+      try {
+        await _secrets.delete(key);
+      } catch (_) {}
+    }
   }
 
   /// If the person is still on the DSH Remote record of this computer while
@@ -376,17 +492,7 @@ class HostsController extends Notifier<HostsState> {
   Future<bool> removeSsh(String id) async {
     if (!await _waitForSnapshot()) return false;
     final saved = await _persist([...state.ssh.where((h) => h.id != id)]);
-    for (final key in [
-      SshSecrets.passwordKey(id),
-      SshSecrets.privateKeyKey(id),
-      SshSecrets.passphraseKey(id),
-      SshSecrets.attachTokenKey(id),
-      SshSecrets.serviceCookieKey(id),
-    ]) {
-      try {
-        await _secrets.delete(key);
-      } catch (_) {}
-    }
+    await _deleteSecrets(id);
     unawaited(ref.read(activeHostProvider.notifier).forget((h) => h == HostRef.ssh(id)));
     return saved;
   }
