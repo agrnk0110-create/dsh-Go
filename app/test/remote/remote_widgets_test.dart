@@ -259,6 +259,31 @@ void main() {
     expect(find.text('解除与 DSH Remote 的关联'), findsNothing);
   });
 
+  testWidgets('service-line rows do not repeat a provider name under the host', (tester) async {
+    final service = sampleSsh.copyWith(serviceUrl: 'https://mac.tail345791.ts.net:8443/');
+    SharedPreferences.setMockInitialValues({
+      HostsController.prefsKey: jsonEncode([service.toJson()]),
+    });
+    await pump(tester, const RemoteScreen());
+    await frames(tester, 8);
+
+    expect(find.text('服务商线路'), findsOneWidget);
+    expect(find.text('Tailscale Funnel'), findsNothing);
+  });
+
+  testWidgets('the host switcher does not repeat a provider name under the host', (tester) async {
+    final service = sampleSsh.copyWith(serviceUrl: 'https://mac.tail345791.ts.net:8443/');
+    SharedPreferences.setMockInitialValues({
+      HostsController.prefsKey: jsonEncode([service.toJson()]),
+    });
+    await pump(tester, const _Launcher());
+    await openSheet(tester);
+    await frames(tester, 4);
+
+    expect(find.byKey(ValueKey('host-row-ssh-${sampleSsh.id}')), findsOneWidget);
+    expect(find.text('Tailscale Funnel'), findsNothing);
+  });
+
   testWidgets('picking a host with a pinned key switches right away', (tester) async {
     final c = await pump(tester, const _Launcher());
     await openSheet(tester);

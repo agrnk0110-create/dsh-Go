@@ -165,7 +165,7 @@ class HostSheet extends ConsumerWidget {
                     _HostRow(
                       host: HostRef.ssh(h.id),
                       title: h.name,
-                      subtitle: h.serviceUrl != null ? serviceLineProviderName(h.serviceUrl, h.name) : 'SSH · ${h.address}',
+                      subtitle: h.serviceUrl != null ? null : 'SSH · ${h.address}',
                       active: active == HostRef.ssh(h.id),
                       onTap: () => pick(HostRef.ssh(h.id)),
                     ),
@@ -247,7 +247,7 @@ class _HostRow extends ConsumerWidget {
 
   final HostRef host;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final bool active;
   final VoidCallback onTap;
   final RelayHost? relay;

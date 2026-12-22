@@ -726,7 +726,7 @@ class _SshRow extends ConsumerWidget {
         icon: hostKindIcon(HostKind.ssh),
         tinted: false,
         title: config.name,
-        subtitle: isServiceLine ? serviceLineProviderName(config.serviceUrl, config.name) : config.address,
+        subtitle: isServiceLine ? null : config.address,
         onTap: onTap,
         value: view == null ? null : _HostState(view),
         trailing: onEdit != null
