@@ -46,11 +46,13 @@ class ServiceHostLink implements HostLink {
     Future<void> Function(ServiceLineSync sync)? onServiceLineSync,
     RelayBackend? relayBackend,
     Stream<NetworkKick>? kicks,
+    Future<bool> Function(DshClient client)? probe,
   }) : _config = config,
        _loadSecrets = loadSecrets,
        _saveCookie = saveCookie,
        _onServiceLineSync = onServiceLineSync,
-       _relayBackend = relayBackend {
+       _relayBackend = relayBackend,
+       _probe = probe {
     _kickSub = kicks?.listen(_onKick);
   }
 
@@ -59,6 +61,7 @@ class ServiceHostLink implements HostLink {
   final Future<void> Function(String cookieJson) _saveCookie;
   final Future<void> Function(ServiceLineSync sync)? _onServiceLineSync;
   final RelayBackend? _relayBackend;
+  final Future<bool> Function(DshClient client)? _probe;
   StreamSubscription<NetworkKick>? _kickSub;
   StreamSubscription<DshConnectionState>? _muxSub;
   final _statuses = StreamController<HostLinkStatus>.broadcast(sync: true);
@@ -70,6 +73,7 @@ class ServiceHostLink implements HostLink {
   String? _route;
   ServiceLineRouteMode? _connectedMode;
   Future<void>? _kickRun;
+  Future<void>? _resumeProbe;
 
   SshHostConfig get config => _config;
 
@@ -399,13 +403,36 @@ class ServiceHostLink implements HostLink {
   }
 
   void _onKick(NetworkKick reason) {
-    // Back on screen the network did not change: an auto-routed line keeps
-    // its route. A failed one still retries now rather than at its backoff.
     if (reason == NetworkKick.resumed) {
-      if (_status.phase == HostLinkPhase.failed) retry();
+      if (_status.phase == HostLinkPhase.failed) {
+        retry();
+      } else if (_status.phase == HostLinkPhase.connected) {
+        _probeAfterResume();
+      } else if (_status.phase == HostLinkPhase.reconnecting) {
+        // Skip the mux's backoff: a fresh socket can succeed right now.
+        _client?.mux.reconnect();
+      }
       return;
     }
     kick();
+  }
+
+  /// Back on screen with a "connected" socket that may have been frozen while
+  /// the process was suspended. Ask the host over the live carrier once; only
+  /// a failed probe drops the socket. The visible state stays connected until
+  /// the mux itself reports the loss.
+  void _probeAfterResume() {
+    final probe = _probe;
+    final client = _client;
+    if (probe == null || client == null || _resumeProbe != null) return;
+    _resumeProbe = () async {
+      var alive = false;
+      try {
+        alive = await probe(client);
+      } catch (_) {}
+      if (_closed || !identical(_client, client)) return;
+      if (!alive) client.mux.reconnect();
+    }().whenComplete(() => _resumeProbe = null);
   }
 
   /// A network change (Wi‑Fi ↔ 5G) or an app resume calls [kick]. In auto

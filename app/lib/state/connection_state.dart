@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:dsh_client/dsh_client.dart';
-import 'package:dsh_remote/dsh_remote.dart' show GatewayException;
+import 'package:dsh_remote/dsh_remote.dart' show GatewayException, RemoteTunnelCarrier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
@@ -221,10 +221,19 @@ typedef ConnectionProbe = Future<bool> Function(DshClient client);
 
 final connectionProbeProvider = Provider<ConnectionProbe>(
   (ref) => (client) async {
+    final carrier = client.carrier;
     try {
-      return await client.connection.checkHealth(timeout: const Duration(seconds: 2)) == DshHealth.ok;
-    } on StateError {
-      // Not the HTTP carrier: there is no cheap end-to-end probe for it.
+      if (carrier is DshHttpCarrier) {
+        return await client.connection.checkHealth(timeout: const Duration(seconds: 2)) == DshHealth.ok;
+      }
+      if (carrier is RemoteTunnelCarrier) {
+        // The tunnel has its own end-to-end health call
+        // (harness.transport.describe); a failed probe also closes the dead
+        // session so the mux's retry rebuilds it.
+        return await carrier.probe(timeout: const Duration(seconds: 2));
+      }
+      return false;
+    } catch (_) {
       return false;
     }
   },
@@ -300,6 +309,7 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
           onServiceLineSync: (sync) => ref.read(hostsProvider.notifier).applyServiceLineSync(host.id, sync),
           relayBackend: relayBackend,
           kicks: ref.read(networkKicksProvider),
+          probe: ref.read(connectionProbeProvider),
         );
         ref.listen(hostsProvider.select((s) => s.sshById(host.id)), (_, next) {
           if (next != null && next.connectionKey == line.config.connectionKey) line.updateConfig(next);

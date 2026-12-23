@@ -124,8 +124,14 @@ final class DshPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
   /// A share left while the app was away; the wake-up address isn't always what brought it back.
   @objc(sceneWillEnterForeground:)
   func sceneWillEnterForeground(_ scene: UIScene) {
+    BackgroundGrace.shared.willEnterForeground()
     shares.drain()
     NotifyChannel.clearBadge()
+  }
+
+  @objc(sceneDidEnterBackground:)
+  func sceneDidEnterBackground(_ scene: UIScene) {
+    BackgroundGrace.shared.didEnterBackground()
   }
 
   @objc(windowScene:performActionForShortcutItem:completionHandler:)
@@ -1244,6 +1250,82 @@ final class NotifyActions: NSObject, FlutterStreamHandler {
   func onCancel(withArguments arguments: Any?) -> FlutterError? {
     sink = nil
     return nil
+  }
+}
+
+/// The app's background grace: for a bounded while after going to the
+/// background it keeps the process (and with it the remote connection's Dart
+/// timers) alive.
+///
+/// It lives in the always-loaded plugin because a remote-only install never
+/// creates an `EngineChannel`; its connection is a plain Dart object driven by
+/// timers that stop as soon as iOS suspends the process. A local engine, when
+/// there is one, is told to pause through `onGraceEnded` when the window ends.
+/// It reads the same `flutter.background_grace_seconds` setting the settings
+/// screen writes (0 turns the grace off).
+final class BackgroundGrace {
+  static let shared = BackgroundGrace()
+  private init() {}
+
+  private var task: UIBackgroundTaskIdentifier = .invalid
+  private var timer: DispatchWorkItem?
+  private var active = false
+  /// Set by `EngineChannel`: the local engine records its pause when the grace ends.
+  var onGraceEnded: (() -> Void)?
+
+  private var graceSeconds: TimeInterval {
+    guard let n = UserDefaults.standard.object(forKey: "flutter.background_grace_seconds") as? NSNumber else {
+      return 60
+    }
+    return max(0, n.doubleValue)
+  }
+
+  func didEnterBackground() {
+    guard !active else { return }
+    active = true
+    if task == .invalid {
+      task = UIApplication.shared.beginBackgroundTask(withName: "dsh.background.grace") { [weak self] in
+        self?.budgetExpired()
+      }
+    }
+    let grace = graceSeconds
+    if grace <= 0 { endGrace(); return }
+    let work = DispatchWorkItem { [weak self] in self?.endGrace() }
+    timer = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + grace, execute: work)
+  }
+
+  func willEnterForeground() {
+    guard active else { return }
+    active = false
+    timer?.cancel()
+    timer = nil
+    endTask()
+  }
+
+  /// The grace is over: tell a local engine to pause, then give the budget
+  /// back. After a pause the engine holds its own task for the acknowledgement.
+  private func endGrace() {
+    guard active else { return }
+    active = false
+    timer?.cancel()
+    timer = nil
+    onGraceEnded?()
+    endTask()
+  }
+
+  /// iOS took the grace's budget before the timer: this runs in the expiration
+  /// handler and has to end the task before it returns.
+  private func budgetExpired() {
+    endGrace()
+  }
+
+  private func endTask() {
+    if task != .invalid {
+      let ended = task
+      task = .invalid
+      UIApplication.shared.endBackgroundTask(ended)
+    }
   }
 }
 
