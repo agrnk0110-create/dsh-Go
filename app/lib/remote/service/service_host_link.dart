@@ -5,6 +5,7 @@ import 'package:dsh_client/dsh_client.dart';
 
 import '../../state/service_line_route.dart';
 import '../link_status.dart';
+import '../network_watch.dart';
 import '../relay/relay_backend.dart';
 import '../relay/network_route.dart';
 import '../ssh/ssh_host_config.dart';
@@ -44,13 +45,13 @@ class ServiceHostLink implements HostLink {
     required Future<void> Function(String cookieJson) saveCookie,
     Future<void> Function(ServiceLineSync sync)? onServiceLineSync,
     RelayBackend? relayBackend,
-    Stream<void>? kicks,
+    Stream<NetworkKick>? kicks,
   }) : _config = config,
        _loadSecrets = loadSecrets,
        _saveCookie = saveCookie,
        _onServiceLineSync = onServiceLineSync,
        _relayBackend = relayBackend {
-    _kickSub = kicks?.listen((_) => kick());
+    _kickSub = kicks?.listen(_onKick);
   }
 
   SshHostConfig _config;
@@ -58,7 +59,7 @@ class ServiceHostLink implements HostLink {
   final Future<void> Function(String cookieJson) _saveCookie;
   final Future<void> Function(ServiceLineSync sync)? _onServiceLineSync;
   final RelayBackend? _relayBackend;
-  StreamSubscription<void>? _kickSub;
+  StreamSubscription<NetworkKick>? _kickSub;
   StreamSubscription<DshConnectionState>? _muxSub;
   final _statuses = StreamController<HostLinkStatus>.broadcast(sync: true);
   final _clients = StreamController<DshClient>.broadcast();
@@ -395,6 +396,16 @@ class ServiceHostLink implements HostLink {
   @override
   void kick() {
     _kickRun ??= _kick().whenComplete(() => _kickRun = null);
+  }
+
+  void _onKick(NetworkKick reason) {
+    // Back on screen the network did not change: an auto-routed line keeps
+    // its route. A failed one still retries now rather than at its backoff.
+    if (reason == NetworkKick.resumed) {
+      if (_status.phase == HostLinkPhase.failed) retry();
+      return;
+    }
+    kick();
   }
 
   /// A network change (Wi‑Fi ↔ 5G) or an app resume calls [kick]. In auto

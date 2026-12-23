@@ -569,6 +569,10 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
   private var secrets: [String] = []
 
   private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+  // Main-thread: when the app went to background, and whether the engine was told to pause yet.
+  private var backgroundSince: Date?
+  private var backgroundPaused = false
+  private var backgroundGraceTimer: DispatchWorkItem?
   // Main-thread owner: replaced before each pause observation, cleared on release.
   private var pauseObservation: (owner: UUID, revision: Int?)?
   private let continued = ContinuedRun()
@@ -606,7 +610,7 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
       let lost = backgroundProtectionActive && !(audio || location)
       backgroundProtectionActive = audio || location
       var pauseOwner: UUID?
-      if lost, UIApplication.shared.applicationState == .background {
+      if lost, UIApplication.shared.applicationState == .background, !inBackgroundGrace {
         if backgroundTask == .invalid {
           backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "dsh.engine.pause") { [weak self] in
             self?.endBackgroundTask()
@@ -634,6 +638,15 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
     queue.async { [self] in backgroundProtectionStatus = protectionStatus }
     continued.onChange = { [weak self] running in
       guard let self else { return }
+      if inBackgroundGrace {
+        // Inside the grace the engine still counts as foreground: a changed
+        // "continued" flag must not end the budget early.
+        queue.async {
+          self.lifecycle.observe(continued: running)
+          self.emitStatus()
+        }
+        return
+      }
       // Recording the pause takes a moment, and the process is about to stop.
       if !running, backgroundTask == .invalid, UIApplication.shared.applicationState == .background {
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "dsh.engine.pause") { [weak self] in
@@ -666,7 +679,7 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
       IOSSpeechChannel.onBackgroundCallChanged = { [weak self] active in
         guard let self else { return }
         var pauseOwner: UUID?
-        if !active, UIApplication.shared.applicationState == .background {
+        if !active, UIApplication.shared.applicationState == .background, !self.inBackgroundGrace {
           if self.backgroundTask == .invalid {
             self.backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "dsh.engine.pause") { [weak self] in
               self?.endBackgroundTask()
@@ -1476,19 +1489,61 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
 
   // MARK: App lifecycle
 
-  /// A little time to record the pause: the engine stops dispatching tools before the
-  /// system stops the process. Nothing here tries to keep running past that.
+  /// How long the app keeps acting like it is in front after leaving: 0 turns the
+  /// grace off. Flutter saves the choice (`background_grace_seconds`); no stored
+  /// value means the default 60 s.
+  private static var backgroundGraceSeconds: TimeInterval {
+    (UserDefaults.standard.object(forKey: "flutter.background_grace_seconds") as? NSNumber)?.doubleValue ?? 60
+  }
+
+  /// Background, but not paused yet: the engine is still treated as foreground.
+  private var inBackgroundGrace: Bool { backgroundSince != nil && !backgroundPaused }
+
+  /// Leaving the app does not pause the engine right away: a switch back inside the
+  /// grace finds the same connection. Past the grace (or when the system takes the
+  /// budget back) it pauses the way it always did, and the session resumes on return.
   @objc private func enteredBackground() {
     // A confirmation doesn't survive leaving the app: it would come back stale.
     MainActor.assumeIsolated { phone?.enteredBackground() }
+    backgroundSince = Date()
+    backgroundPaused = false
     backgroundProtection.update(background: true)
     // Obtain the pause budget before a busy engine queue can leave us suspended.
     // This is only time to record the pause, not a continued-processing grant.
     if backgroundTask == .invalid, UIApplication.shared.applicationState == .background {
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "dsh.engine.pause") { [weak self] in
-        self?.endBackgroundTask()
+        self?.backgroundBudgetExpired()
       }
     }
+    let grace = EngineChannel.backgroundGraceSeconds
+    guard grace > 0 else {
+      pauseInBackground()
+      return
+    }
+    let timer = DispatchWorkItem { [weak self] in self?.backgroundGraceElapsed() }
+    backgroundGraceTimer = timer
+    DispatchQueue.main.asyncAfter(deadline: .now() + grace, execute: timer)
+  }
+
+  /// The grace is over: tell the engine to pause, as leaving the app always did.
+  private func backgroundGraceElapsed() {
+    backgroundGraceTimer = nil
+    guard inBackgroundGrace, UIApplication.shared.applicationState == .background else { return }
+    pauseInBackground()
+  }
+
+  /// The system took the budget back before the grace ran out: pause and release it.
+  private func backgroundBudgetExpired() {
+    backgroundGraceTimer?.cancel()
+    backgroundGraceTimer = nil
+    pauseInBackground()
+    endBackgroundTask()
+  }
+
+  /// The old `enteredBackground` tail: record the pause while our background budget holds.
+  private func pauseInBackground() {
+    guard inBackgroundGrace else { return }
+    backgroundPaused = true
     let pauseOwner = UUID()
     pauseObservation = (pauseOwner, nil)
     queue.async { [self] in
@@ -1504,6 +1559,17 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
 
   @objc private func enteringForeground() {
     backgroundProtection.update(background: false)
+    let since = backgroundSince
+    backgroundSince = nil
+    backgroundGraceTimer?.cancel()
+    backgroundGraceTimer = nil
+    if let since, !backgroundPaused, Date().timeIntervalSince(since) < EngineChannel.backgroundGraceSeconds {
+      // Back inside the grace: the engine was never told to pause, so it just
+      // carries on. Release the budget without an observation.
+      endBackgroundTask()
+      return
+    }
+    backgroundPaused = false
     queue.async { [self] in
       lifecycle.observe(foreground: true)
       collect()

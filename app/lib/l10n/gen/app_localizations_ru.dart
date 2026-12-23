@@ -25742,6 +25742,16 @@ class L10nRu extends L10n {
   String get remoteConnectionSettings => 'Настройки подключения';
 
   @override
+  String get remoteBackgroundGrace => 'Не разрывать соединение в фоне';
+
+  @override
+  String get remoteBackgroundGraceHint =>
+      'После выхода из приложения соединение живёт ещё столько времени. Потом оно приостанавливается и восстанавливается при возврате.';
+
+  @override
+  String get remoteBackgroundGraceOff => 'Выкл.';
+
+  @override
   String get remoteAutoConnectOnStartup => 'Подключаться к последнему хосту';
 
   @override

@@ -23687,6 +23687,15 @@ class L10nKo extends L10n {
   String get remoteConnectionSettings => '연결 설정';
 
   @override
+  String get remoteBackgroundGrace => '백그라운드에서 연결 유지';
+
+  @override
+  String get remoteBackgroundGraceHint => '앱을 떠나도 이 시간 동안 연결을 유지합니다. 시간이 지나면 연결을 끊고, 돌아올 때 다시 연결합니다.';
+
+  @override
+  String get remoteBackgroundGraceOff => '끄기';
+
+  @override
   String get remoteAutoConnectOnStartup => '마지막으로 사용한 호스트에 연결';
 
   @override

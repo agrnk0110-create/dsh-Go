@@ -23646,6 +23646,15 @@ class L10nJa extends L10n {
   String get remoteConnectionSettings => '接続設定';
 
   @override
+  String get remoteBackgroundGrace => 'バックグラウンドでも接続を維持';
+
+  @override
+  String get remoteBackgroundGraceHint => 'アプリを離れてからも、この時間は接続を保ちます。過ぎると一時停止し、戻ったときに再接続します。';
+
+  @override
+  String get remoteBackgroundGraceOff => 'オフ';
+
+  @override
   String get remoteAutoConnectOnStartup => '前回使用したホストに自動接続';
 
   @override

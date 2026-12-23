@@ -6,6 +6,7 @@ library;
 
 import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/state/computers_state.dart';
+import 'package:dsh_app/remote/network_watch.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -28,7 +29,7 @@ void main() {
     phone = ProviderContainer(
       overrides: [
         secretStoreProvider.overrideWithValue(MemorySecretStore()),
-        networkKicksProvider.overrideWithValue(const Stream<void>.empty()),
+        networkKicksProvider.overrideWithValue(const Stream<NetworkKick>.empty()),
         gatewayDeviceProvider.overrideWithValue((name: 'Test phone', platform: 'android')),
       ],
     );
@@ -44,7 +45,7 @@ void main() {
     final other = ProviderContainer(
       overrides: [
         secretStoreProvider.overrideWithValue(MemorySecretStore()),
-        networkKicksProvider.overrideWithValue(const Stream<void>.empty()),
+        networkKicksProvider.overrideWithValue(const Stream<NetworkKick>.empty()),
         gatewayDeviceProvider.overrideWithValue((name: 'Other phone', platform: 'android')),
       ],
     );

@@ -6,6 +6,7 @@ import 'package:dsh_remote/dsh_remote.dart' as remote;
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/remote/network_watch.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/ui/remote/relay_login_sheet.dart';
@@ -157,7 +158,7 @@ void main() {
             relayServerProvider.overrideWith(_ObservedServer.new),
             relayAccountProvider.overrideWith(_ObservedAccount.new),
             localConnectionProvider.overrideWith(_NoLocal.new),
-            networkKicksProvider.overrideWithValue(const Stream<void>.empty()),
+            networkKicksProvider.overrideWithValue(const Stream<NetworkKick>.empty()),
             localRuntimeProvider.overrideWith(
               () => FakeRuntime(
                 const LocalRuntimeState(loaded: true, status: runningStatus),

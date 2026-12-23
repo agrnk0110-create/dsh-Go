@@ -43133,6 +43133,24 @@ abstract class L10n {
   /// **'连接设置'**
   String get remoteConnectionSettings;
 
+  /// No description provided for @remoteBackgroundGrace.
+  ///
+  /// In zh, this message translates to:
+  /// **'切到后台后保持连接'**
+  String get remoteBackgroundGrace;
+
+  /// No description provided for @remoteBackgroundGraceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'离开 App 后，连接最多保留这么久；超时后才断开，回来再重连。'**
+  String get remoteBackgroundGraceHint;
+
+  /// No description provided for @remoteBackgroundGraceOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get remoteBackgroundGraceOff;
+
   /// No description provided for @remoteAutoConnectOnStartup.
   ///
   /// In zh, this message translates to:

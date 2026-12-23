@@ -9,6 +9,7 @@ import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/remote/relay/dsh_remote_backend.dart';
 import 'package:dsh_app/remote/secret_store.dart' as app_secrets;
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/remote/network_watch.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/ui/remote/relay_login_sheet.dart';
@@ -253,7 +254,7 @@ class _Fixture {
           secretStoreProvider.overrideWithValue(fixture.secrets),
           relayServerProvider.overrideWith(_ObservedServer.new),
           localConnectionProvider.overrideWith(_NoLocal.new),
-          networkKicksProvider.overrideWithValue(const Stream<void>.empty()),
+          networkKicksProvider.overrideWithValue(const Stream<NetworkKick>.empty()),
           localRuntimeProvider.overrideWith(
             () => FakeRuntime(
               const LocalRuntimeState(loaded: true, status: runningStatus),

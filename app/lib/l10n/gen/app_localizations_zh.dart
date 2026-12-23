@@ -23575,6 +23575,15 @@ class L10nZh extends L10n {
   String get remoteConnectionSettings => '连接设置';
 
   @override
+  String get remoteBackgroundGrace => '切到后台后保持连接';
+
+  @override
+  String get remoteBackgroundGraceHint => '离开 App 后，连接最多保留这么久；超时后才断开，回来再重连。';
+
+  @override
+  String get remoteBackgroundGraceOff => '关闭';
+
+  @override
   String get remoteAutoConnectOnStartup => '连接上次使用的主机';
 
   @override

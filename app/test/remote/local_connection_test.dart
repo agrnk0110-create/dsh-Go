@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/remote/network_watch.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -93,7 +94,7 @@ void main() {
 
   test('network kick restarts a failed local connection', () async {
     var attempts = 0;
-    final kicks = StreamController<void>.broadcast(sync: true);
+    final kicks = StreamController<NetworkKick>.broadcast(sync: true);
     addTearDown(kicks.close);
     final c = ProviderContainer(
       retry: (_, _) => null,
@@ -112,13 +113,13 @@ void main() {
     final sub = c.listen(localConnectionProvider, (_, _) {});
     addTearDown(sub.close);
     await until(c, localConnectionProvider, (s) => s.hasError, what: '本机连接失败');
-    kicks.add(null);
+    kicks.add(NetworkKick.connectivity);
     await until(c, localConnectionProvider, (s) => s.value != null, what: '网络恢复后连接');
     expect(attempts, 2);
   });
 
   test('back on screen, a link waiting out its backoff tries again now on the same client', () async {
-    final kicks = StreamController<void>.broadcast(sync: true);
+    final kicks = StreamController<NetworkKick>.broadcast(sync: true);
     addTearDown(kicks.close);
     final mux = _BackoffMux();
     final client = _Client(mux);
@@ -127,6 +128,7 @@ void main() {
         settingsProvider.overrideWith(_Settings.new),
         localRuntimeProvider.overrideWith(_Runtime.new),
         networkKicksProvider.overrideWithValue(kicks.stream),
+        connectionProbeProvider.overrideWithValue((_) async => true),
         localClientConnectorProvider.overrideWithValue(({required baseUri, required token}) async => client),
       ],
     );
@@ -134,11 +136,49 @@ void main() {
     final sub = c.listen(localConnectionProvider, (_, _) {});
     addTearDown(sub.close);
     await until(c, localConnectionProvider, (s) => s.value != null && !s.isLoading, what: '本机连接');
-    kicks.add(null);
+    kicks.add(NetworkKick.resumed);
+    await Future<void>.delayed(Duration.zero);
     expect(mux.reconnects, 0);
     mux.current = DshConnectionState.reconnecting;
-    kicks.add(null);
+    kicks.add(NetworkKick.resumed);
     expect(mux.reconnects, 1);
     expect(c.read(localConnectionProvider).value!.client, same(client));
+  });
+
+  test('back on screen, a socket that no longer answers reconnects before the chat notices', () async {
+    final kicks = StreamController<NetworkKick>.broadcast(sync: true);
+    addTearDown(kicks.close);
+    final mux = _BackoffMux();
+    final client = _Client(mux);
+    var probes = 0;
+    final c = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(_Settings.new),
+        localRuntimeProvider.overrideWith(_Runtime.new),
+        networkKicksProvider.overrideWithValue(kicks.stream),
+        connectionProbeProvider.overrideWithValue((_) async {
+          probes++;
+          return false;
+        }),
+        localClientConnectorProvider.overrideWithValue(({required baseUri, required token}) async => client),
+      ],
+    );
+    addTearDown(c.dispose);
+    final sub = c.listen(localConnectionProvider, (_, _) {});
+    addTearDown(sub.close);
+    await until(c, localConnectionProvider, (s) => s.value != null && !s.isLoading, what: '本机连接');
+
+    // A network change of a connected link is left to the mux's own pings.
+    kicks.add(NetworkKick.connectivity);
+    await Future<void>.delayed(Duration.zero);
+    expect(probes, 0);
+    expect(mux.reconnects, 0);
+
+    kicks.add(NetworkKick.resumed);
+    for (var i = 0; i < 50 && mux.reconnects == 0; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(probes, 1);
+    expect(mux.reconnects, 1);
   });
 }

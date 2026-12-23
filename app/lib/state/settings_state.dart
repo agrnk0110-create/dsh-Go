@@ -28,6 +28,7 @@ class AppSettings {
     this.hostSheetAgentEngine = false,
     this.hardwareEnterSends = false,
     this.chatTextScale = 1.0,
+    this.backgroundGraceSeconds = 60,
     this.foldCompletedTurns = true,
     this.visualReplies = true,
     this.hiveAcross = true,
@@ -74,6 +75,10 @@ class AppSettings {
 
   /// Applied after system scaling to chat content only, not the header or composer.
   final double chatTextScale;
+
+  /// iOS only: how long the engine keeps working after the app leaves for the
+  /// background, before it pauses and the session reconnects on return.
+  final int backgroundGraceSeconds;
 
   /// A normally finished turn folds its thinking, tool calls and interim
   /// messages into one summary line above the answer (DSH Web's default).
@@ -128,6 +133,7 @@ class AppSettings {
     bool? hostSheetAgentEngine,
     bool? hardwareEnterSends,
     double? chatTextScale,
+    int? backgroundGraceSeconds,
     bool? foldCompletedTurns,
     bool? visualReplies,
     bool? hiveAcross,
@@ -150,6 +156,7 @@ class AppSettings {
     hostSheetAgentEngine: hostSheetAgentEngine ?? this.hostSheetAgentEngine,
     hardwareEnterSends: hardwareEnterSends ?? this.hardwareEnterSends,
     chatTextScale: chatTextScale ?? this.chatTextScale,
+    backgroundGraceSeconds: backgroundGraceSeconds ?? this.backgroundGraceSeconds,
     foldCompletedTurns: foldCompletedTurns ?? this.foldCompletedTurns,
     visualReplies: visualReplies ?? this.visualReplies,
     hiveAcross: hiveAcross ?? this.hiveAcross,
@@ -185,6 +192,8 @@ class SettingsController extends Notifier<AppSettings> {
   static const _hostSheetAgentEngineKey = 'host_sheet_agent_engine';
   static const _hardwareEnterKey = 'hardware_enter_sends';
   static const _chatTextScaleKey = 'chat_text_scale';
+  // Read from Swift (EngineChannel.backgroundGraceSeconds); keep the key in sync.
+  static const _backgroundGraceKey = 'background_grace_seconds';
   static const _foldTurnsKey = 'fold_completed_turns';
   static const _visualRepliesKey = 'visual_replies';
   static const _hiveAcrossKey = 'hive_across';
@@ -278,6 +287,7 @@ class SettingsController extends Notifier<AppSettings> {
       // A computer's keyboard: Enter sends, Shift+Enter breaks the line.
       hardwareEnterSends: prefs?.getBool(_hardwareEnterKey) ?? isDesktop,
       chatTextScale: scale is double && ChatTextSize.isValidScale(scale) ? scale : 1.0,
+      backgroundGraceSeconds: prefs?.getInt(_backgroundGraceKey) ?? 60,
       foldCompletedTurns: prefs?.getBool(_foldTurnsKey) ?? true,
       visualReplies: prefs?.getBool(_visualRepliesKey) ?? true,
       hiveAcross: prefs?.getBool(_hiveAcrossKey) ?? true,
@@ -413,6 +423,12 @@ class SettingsController extends Notifier<AppSettings> {
     await _secure.write(key: _companionPickedKey, value: stored);
     if (typed) await _secure.write(key: _companionTypedKey, value: stored);
     state = state.copyWith(companionPicked: () => mind, companionTyped: typed ? mind : null);
+  }
+
+  Future<void> setBackgroundGraceSeconds(int seconds) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_backgroundGraceKey, seconds);
+    state = state.copyWith(backgroundGraceSeconds: seconds);
   }
 
   Future<void> setFoldCompletedTurns(bool value) async {

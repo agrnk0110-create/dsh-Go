@@ -9,12 +9,14 @@ import '../../remote/relay/relay_backend.dart';
 import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/account_api.dart' show AccountProfile;
+import '../../state/android_features.dart';
 import '../../state/app_info.dart';
 import '../../state/connection_state.dart';
 import '../../state/device_hub_state.dart';
 import '../../state/computers_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/service_line_route.dart';
+import '../../state/settings_state.dart';
 import '../account/account_widgets.dart' show AccountAvatar;
 import '../common/app_dialog.dart';
 import '../common/ask_ai.dart';
@@ -263,6 +265,21 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
               value: ref.watch(remoteCompactHistoryProvider),
               onChanged: (value) => unawaited(ref.read(remoteCompactHistoryProvider.notifier).set(value)),
             ),
+            if (ref.watch(operatingSystemProvider) == 'ios')
+              SettingsSegmentTile<int>(
+                key: const ValueKey('remote-background-grace'),
+                title: l10n.remoteBackgroundGrace,
+                subtitle: l10n.remoteBackgroundGraceHint,
+                segments: [
+                  const PillSegment(30, '30s'),
+                  const PillSegment(60, '60s'),
+                  const PillSegment(120, '120s'),
+                  PillSegment(0, l10n.remoteBackgroundGraceOff),
+                ],
+                selected: ref.watch(settingsProvider).backgroundGraceSeconds,
+                onChanged: (seconds) =>
+                    unawaited(ref.read(settingsProvider.notifier).setBackgroundGraceSeconds(seconds)),
+              ),
             if (serviceLines.isNotEmpty)
               SettingsTile(
                 key: const ValueKey('service-line-route-tile'),

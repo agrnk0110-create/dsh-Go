@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/chat_state.dart';
+import 'package:dsh_app/remote/network_watch.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/notify_state.dart' show callChatProvider;
@@ -35,7 +36,7 @@ class _App {
   final WidgetTester tester;
   final FakeHost host;
   final TrafficRelayBackend backend;
-  final StreamController<void> kicks;
+  final StreamController<NetworkKick> kicks;
 
   TrafficMeter get meter => host.meter;
 
@@ -77,7 +78,7 @@ Future<_App> _open(WidgetTester tester) async {
   usePhoneSurface(tester);
   final host = FakeHost();
   final backend = TrafficRelayBackend(host);
-  final kicks = StreamController<void>.broadcast();
+  final kicks = StreamController<NetworkKick>.broadcast();
   await tester.pumpWidget(
     goldenApp(
       brightness: Brightness.light,
@@ -266,7 +267,7 @@ void main() {
     expect(app.meter.messages, 0);
     app.meter.reset();
     app.host.online = true;
-    app.kicks.add(null); // the person comes back to the app
+    app.kicks.add(NetworkKick.resumed); // the person comes back to the app
     await app.wait(const Duration(seconds: 15));
     app.report('host back online');
     expect(app.meter.count(r'open $events'), 1);

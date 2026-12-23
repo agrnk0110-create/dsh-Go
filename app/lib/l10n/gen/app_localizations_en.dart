@@ -24691,6 +24691,16 @@ class L10nEn extends L10n {
   String get remoteConnectionSettings => 'Connection settings';
 
   @override
+  String get remoteBackgroundGrace => 'Keep connection in background';
+
+  @override
+  String get remoteBackgroundGraceHint =>
+      'After you leave the app, the connection stays alive this long before it pauses and reconnects on return.';
+
+  @override
+  String get remoteBackgroundGraceOff => 'Off';
+
+  @override
   String get remoteAutoConnectOnStartup => 'Connect to the last host';
 
   @override

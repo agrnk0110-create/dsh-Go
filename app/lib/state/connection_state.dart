@@ -89,15 +89,24 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     final r = ref;
     // Riverpod's own retries give up after a while; resume and network
     // changes try a failed connect again.
-    final kicks = r.read(networkKicksProvider).listen((_) {
+    final kicks = r.read(networkKicksProvider).listen((kick) {
       if (!r.mounted) return;
       final mux = state.value?.client.mux;
       if (state.hasError && !state.isLoading) {
         r.invalidateSelf();
+      } else if (kick == NetworkKick.resumed) {
+        if (mux?.state == DshConnectionState.reconnecting) {
+          // Back on screen while the link waits out a backoff of up to 10 s:
+          // try now, on the same client, so the chat and her room just catch
+          // up instead of sitting on 「重新连接中」.
+          mux!.reconnect();
+        } else if (mux?.state == DshConnectionState.connected) {
+          // A socket the system froze still reports connected until its next
+          // ping; ask the host first instead of waiting for that to time out.
+          unawaited(_recheckAfterResume(r));
+        }
       } else if (mux?.state == DshConnectionState.reconnecting) {
-        // Back on screen (after a phone task, say) while the link waits out a
-        // backoff of up to 10 s: try now, on the same client, so the chat and
-        // her room just catch up instead of sitting on 「重新连接中」.
+        // Back online while the link waits out a backoff: try now.
         mux!.reconnect();
       }
     });
@@ -183,6 +192,19 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
       // Rejected when the launch environment already provides the key; harmless.
     }
   }
+
+  /// Back on screen: a socket that still claims connected is only trusted
+  /// after the host answers (2 s). A frozen one reconnects right away.
+  Future<void> _recheckAfterResume(Ref r) async {
+    final client = state.value?.client;
+    if (client == null) return;
+    final alive = await r.read(connectionProbeProvider)(client);
+    if (!r.mounted || alive) return;
+    final mux = client.mux;
+    if (identical(state.value?.client, client) && mux.state == DshConnectionState.connected) {
+      mux.reconnect();
+    }
+  }
 }
 
 final localConnectionProvider = AsyncNotifierProvider<LocalConnectionController, HostConnection?>(
@@ -192,7 +214,21 @@ final localConnectionProvider = AsyncNotifierProvider<LocalConnectionController,
 // ── Remote links ─────────────────────────────────────────────────────────────
 
 /// Network changes and app resumes; remote links re-check on each.
-final networkKicksProvider = Provider<Stream<void>>((ref) => networkKicks());
+final networkKicksProvider = Provider<Stream<NetworkKick>>((ref) => networkKicks());
+
+/// Whether a client that reports connected really still reaches its host.
+typedef ConnectionProbe = Future<bool> Function(DshClient client);
+
+final connectionProbeProvider = Provider<ConnectionProbe>(
+  (ref) => (client) async {
+    try {
+      return await client.connection.checkHealth(timeout: const Duration(seconds: 2)) == DshHealth.ok;
+    } on StateError {
+      // Not the HTTP carrier: there is no cheap end-to-end probe for it.
+      return false;
+    }
+  },
+);
 
 /// Opens SSH connections (dartssh2); tests swap in a fake server.
 final sshTransportFactoryProvider = Provider<SshTransportFactory>((ref) => DartSshTransport.connect);

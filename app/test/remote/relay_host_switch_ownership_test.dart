@@ -9,6 +9,7 @@ import 'package:dsh_app/remote/relay/dsh_remote_backend.dart';
 import 'package:dsh_app/remote/relay/network_route.dart';
 import 'package:dsh_app/remote/relay/relay_backend.dart';
 import 'package:dsh_app/remote/secret_store.dart' as app_secrets;
+import 'package:dsh_app/remote/network_watch.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -192,7 +193,7 @@ class _Fixture {
         relayBackendProvider.overrideWithValue(backend),
         secretStoreProvider.overrideWithValue(secrets),
         localConnectionProvider.overrideWith(_NoLocalConnection.new),
-        networkKicksProvider.overrideWithValue(const Stream<void>.empty()),
+        networkKicksProvider.overrideWithValue(const Stream<NetworkKick>.empty()),
       ],
     );
     addTearDown(container.dispose);
