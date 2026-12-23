@@ -375,6 +375,10 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
           return null;
         },
         kicks: ref.read(networkKicksProvider),
+        onServiceLineSync: (sync) {
+          final linked = linkedServiceHost(ref.read(hostsProvider).ssh, host.id);
+          return ref.read(hostsProvider.notifier).applyServiceLineSync(linked?.id, sync);
+        },
       );
       _observeRemoteLink(ref, link, host.kind);
       final statuses = link.statuses.listen((status) {

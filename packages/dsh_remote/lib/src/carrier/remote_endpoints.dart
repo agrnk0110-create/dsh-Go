@@ -12,6 +12,7 @@ const _replayableReads = <String>{
   'connectors/scanImports',
   'credentials/describe',
   'directoryPicker/list',
+  'dshgoServiceLine/get',
   'fileReferences/list',
   'llm/listConfigurableProviders',
   'llm/listProviders',

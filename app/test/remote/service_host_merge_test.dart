@@ -237,6 +237,36 @@ void main() {
       expect(c.read(hostsProvider).ssh.single.serviceUrl, 'https://new.example');
     });
 
+    test('a relay-only device creates a service-line host from the sync', () async {
+      final c = container();
+      await loaded(c);
+      final hosts = c.read(hostsProvider.notifier);
+      c.read(activeHostProvider.notifier).select(const HostRef.relay('mac', name: 'AL.local'));
+      expect(c.read(hostsProvider).ssh, isEmpty);
+
+      await hosts.applyServiceLineSync(
+        null,
+        const ServiceLineSync(
+          name: 'AL.local',
+          url: 'https://svc.example',
+          token: 't1',
+          hostId: 'mac',
+          lanUrl: 'http://192.168.1.2:3',
+        ),
+      );
+
+      final host = c.read(hostsProvider).ssh.single;
+      expect(host.name, 'AL.local');
+      expect(host.serviceUrl, 'https://svc.example');
+      expect(host.serviceLanUrl, 'http://192.168.1.2:3');
+      expect(host.relayHostId, 'mac');
+      expect(c.read(activeHostProvider), HostRef.ssh(host.id));
+      final secrets = await c.read(hostsProvider.notifier).loadSecrets(host.id);
+      expect(secrets.attachToken, 't1');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(HostsController.prefsKey), contains('svc.example'));
+    });
+
     test('running on the relay record adopts the merged record without clearing the session', () async {
       final c = container();
       await loaded(c);

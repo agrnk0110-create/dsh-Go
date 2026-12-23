@@ -367,10 +367,15 @@ class HostsController extends Notifier<HostsState> {
   /// `dsh web` restart, the rotated launch token. Fields the answer omits are
   /// kept. A changed address changes [SshHostConfig.connectionKey] and so
   /// reconnects; a token-only change just updates the stored secret.
-  Future<void> applyServiceLineSync(String id, ServiceLineSync update) async {
+  Future<void> applyServiceLineSync(String? id, ServiceLineSync update) async {
     if (!await _waitForSnapshot()) return;
-    final current = state.sshById(id);
-    if (current == null) return;
+    final current =
+        (id == null ? null : state.sshById(id)) ??
+        (update.hostId == null ? null : linkedServiceHost(state.ssh, update.hostId!));
+    if (current == null) {
+      await _addServiceLineHost(update);
+      return;
+    }
     String? latest(String? current, String? incoming) {
       final value = incoming?.trim();
       return (value == null || value.isEmpty) ? current : value;
@@ -388,9 +393,9 @@ class HostsController extends Notifier<HostsState> {
     );
     final token = update.token?.trim();
     if (token != null && token.isNotEmpty) {
-      final stored = await loadSecrets(id);
+      final stored = await loadSecrets(current.id);
       if (stored.attachToken?.trim() != token) {
-        await _secrets.write(SshSecrets.attachTokenKey(id), token);
+        await _secrets.write(SshSecrets.attachTokenKey(current.id), token);
       }
     }
     if (next != current) {
@@ -401,6 +406,30 @@ class HostsController extends Notifier<HostsState> {
     // the same computer from another address stays behind until its hostId
     // arrives here.
     await _mergeServiceLinesInto(next.id);
+  }
+
+  /// 只连过 DSH Remote、设备上还没有服务线路记录时，用主机答案补一条。
+  Future<void> _addServiceLineHost(ServiceLineSync update) async {
+    final url = update.url;
+    if (url == null) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return;
+    final config = SshHostConfig(
+      id: SshHostConfig.newId(),
+      name: update.name ?? uri.host,
+      host: uri.host,
+      user: 'web',
+      dshMode: SshDshMode.attachOnly,
+      serviceUrl: url,
+      serviceLanUrl: update.lanUrl,
+      serviceIpv6Url: update.ipv6Url,
+      serviceZeroNewsUrl: update.zeroNewsUrl,
+      relayHostId: update.hostId,
+    );
+    final saved = await _saveLoaded(config, secrets: SshSecrets(attachToken: update.token));
+    if (!saved) return;
+    await _mergeServiceLinesInto(config.id);
+    await _adoptActiveRelay(config);
   }
 
   Future<void> _mergeServiceLinesInto(String keepId) async {

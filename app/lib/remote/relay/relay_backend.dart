@@ -232,6 +232,7 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
     required this.backend,
     required this.hostId,
     required this.resolveHost,
+    this.onServiceLineSync,
     Stream<void>? kicks,
     Backoff? backoff,
   }) : _backoff = backoff ?? Backoff() {
@@ -243,6 +244,9 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
 
   /// Looks the host up in the account's (refreshed) list.
   final Future<RelayHost?> Function() resolveHost;
+
+  /// 连上中继后把主机的最新线路配置（地址 + 轮换的启动 token）写回手机。
+  final Future<void> Function(ServiceLineSync sync)? onServiceLineSync;
   final Backoff _backoff;
 
   final _statuses = StreamController<HostLinkStatus>.broadcast(sync: true);
@@ -352,7 +356,7 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
             state == RelayConnectionState.disconnected) {
       _onRelayState(state, error);
     } else {
-      _emit(_connected(client));
+      _announceConnected(client);
     }
     if (_published) _clients.add(client);
     _published = true;
@@ -370,7 +374,7 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
       case RelayConnectionState.handshaking:
         if (!opened) _emit(_status.withStep(HostLinkStep.login));
       case RelayConnectionState.connected:
-        if (opened) _emit(_connected(_client!));
+        if (opened) _announceConnected(_client!);
       case RelayConnectionState.reconnecting:
         if (opened) {
           _reconnects++;
@@ -402,6 +406,31 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
       path: backend.pathOf(client),
       network: network,
     );
+  }
+
+  bool _syncing = false;
+
+  void _announceConnected(DshClient client) {
+    _emit(_connected(client));
+    unawaited(_refreshServiceLine(client));
+  }
+
+  /// 中继没有 HTTP carrier，改走主机 dshgo-plus 的 Typert 端点取线路。
+  /// 老主机没有该端点（METHOD_NOT_ALLOWED）时静默跳过，不影响连接。
+  Future<void> _refreshServiceLine(DshClient client) async {
+    final onSync = onServiceLineSync;
+    if (onSync == null || _syncing || _closed) return;
+    _syncing = true;
+    try {
+      final value = await client.rpc.call('dshgoServiceLine/get', const {}, const Duration(seconds: 8));
+      final latest = ServiceLineSync.fromJson(value);
+      if (_closed || !identical(currentClient, client) || latest == null) return;
+      await onSync(latest);
+    } catch (_) {
+      // 同步失败不影响已经建立的连接。
+    } finally {
+      _syncing = false;
+    }
   }
 
   @override
