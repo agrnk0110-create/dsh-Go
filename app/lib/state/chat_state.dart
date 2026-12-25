@@ -517,6 +517,14 @@ class ChatController extends Notifier<ChatState> {
   Timer? _stopTimeout;
   _ChatOperation? _stoppingOperation;
   bool _dirty = false;
+
+  /// Whether the app is in the foreground. Events that arrive in the
+  /// background still reach the transcript, but nothing is published to the
+  /// widget tree until the screen is visible again (one publication catches
+  /// up). A backgrounded phone should not lay out a streaming draft per
+  /// token for a screen nobody is looking at.
+  bool _appVisible = true;
+  bool _deferredFresh = false;
   ModelSelection? _model;
   Object? _modelChange;
   bool _defaultModelSaveFailed = false;
@@ -729,6 +737,8 @@ class ChatController extends Notifier<ChatState> {
       ref.listen(appForegroundProvider, (_, _) => _onScreen(liveNeeded()));
       ref.listen(callChatProvider, (_, _) => _onScreen(liveNeeded()));
     }
+    _appVisible = ref.read(appForegroundProvider);
+    ref.listen(appForegroundProvider, (_, visible) => _onVisibility(visible));
     // Token speed and compaction for the activity pill (see run_pulse.dart).
     final pulse = ref.watch(runPulseProvider(sessionId));
     _listen(client, pulse, building: true);
@@ -773,6 +783,22 @@ class ChatController extends Notifier<ChatState> {
       _quiet = false;
       if (!building) _relisten();
     }
+  }
+
+  /// The screen went away or came back. Leaving cancels a pending
+  /// publication; coming back publishes the coalesced result once.
+  void _onVisibility(bool visible) {
+    if (_appVisible == visible) return;
+    _appVisible = visible;
+    if (!visible) {
+      _flush?.cancel();
+      _flush = null;
+      return;
+    }
+    if (!_dirty) return;
+    final fresh = _deferredFresh;
+    _deferredFresh = false;
+    _publish(freshSnapshot: fresh);
   }
 
   void _quietIfRunning() {
@@ -1287,6 +1313,7 @@ class ChatController extends Notifier<ChatState> {
   /// Coalesces streaming updates to one rebuild per [streamPublishWindow].
   void _schedule() {
     _dirty = true;
+    if (!_appVisible) return;
     _flush ??= Timer(streamPublishWindow, () {
       _flush = null;
       if (_dirty) _publish();
@@ -1294,6 +1321,11 @@ class ChatController extends Notifier<ChatState> {
   }
 
   void _publish({bool freshSnapshot = false}) {
+    if (!_appVisible) {
+      _dirty = true;
+      _deferredFresh = _deferredFresh || freshSnapshot;
+      return;
+    }
     _dirty = false;
     _moving.removeWhere((_, operation) => !_currentOperation(operation));
     final items = _transcript.items;

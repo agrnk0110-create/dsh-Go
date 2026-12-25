@@ -26,7 +26,10 @@ void main() {
   group('documented defaults', () {
     for (final tier in DeviceTier.values) {
       test('${tier.name} selects the expected automatic defaults', () {
-        final policy = PerformanceDefaults.resolve(snapshot(tier), const PerformancePrefs());
+        final policy = PerformanceDefaults.resolve(
+          snapshot(tier),
+          const PerformancePrefs(mode: PerformanceMode.auto),
+        );
         final full = tier != DeviceTier.low;
         expect(policy.blur, full);
         expect(policy.reduceMotion, !full);
@@ -69,7 +72,10 @@ void main() {
     });
 
     test('unknown or absent platform facts preserve the neutral profile', () {
-      final policy = PerformanceDefaults.resolve(const PerformanceSnapshot(loaded: true), const PerformancePrefs());
+      final policy = PerformanceDefaults.resolve(
+        const PerformanceSnapshot(loaded: true),
+        const PerformancePrefs(mode: PerformanceMode.auto),
+      );
       expect(policy.lightweight, isFalse);
       expect(policy.autoStartLocal, isFalse);
       expect(
@@ -105,6 +111,19 @@ void main() {
       container.invalidate(settingsProvider);
       await loaded(container);
       expect(container.read(settingsProvider).hardwareEnterSends, isTrue);
+    });
+
+    test('an unset mode relaxes a high-end phone instead of starting at auto', () async {
+      start(tier: DeviceTier.high);
+      await loaded(container);
+      await container.read(performancePrefsProvider.notifier).ready;
+      final prefs = container.read(performancePrefsProvider);
+      expect(prefs.mode, PerformanceMode.light);
+      final policy = container.read(performanceDefaultsProvider);
+      expect(policy.lightweight, isTrue);
+      expect(policy.blur, isFalse);
+      expect(policy.reduceMotion, isTrue);
+      expect((await SharedPreferences.getInstance()).containsKey('performance.mode'), isFalse);
     });
 
     test('low device defaults do not create user preference keys', () async {
@@ -144,6 +163,7 @@ void main() {
     });
 
     test('heat and recovery derive current defaults without persisting them', () async {
+      SharedPreferences.setMockInitialValues({'performance.mode': 'auto'});
       start(tier: DeviceTier.high);
       await loaded(container);
       expect(container.read(settingsProvider).autoStartLocal, isFalse);
@@ -299,6 +319,7 @@ void main() {
       final prefs = container.read(performancePrefsProvider.notifier);
       await prefs.ready;
       await container.read(performanceProvider.notifier).ready;
+      await prefs.setMode(PerformanceMode.auto);
       PerformanceDefaults defaults() => container.read(performanceDefaultsProvider);
 
       // High tier enables progressiveBlur, textShimmer, dynamicToolbar, and keeps textScramble off.

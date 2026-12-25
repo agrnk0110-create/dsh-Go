@@ -326,6 +326,8 @@ void main() {
 
     testWidgets('reaches the whole app, and the switch turns it off', (tester) async {
       window(tester);
+      // Auto is the high-tier profile that turns these effects on by default.
+      SharedPreferences.setMockInitialValues({'performance.mode': 'auto'});
       final c = await mount(tester, const PerformancePage());
       await tester.pumpAndSettle();
       expect(scoped(tester), isTrue);
@@ -374,6 +376,7 @@ void main() {
 
     testWidgets('going back to the mode forgets the choice', (tester) async {
       window(tester);
+      SharedPreferences.setMockInitialValues({'performance.mode': 'auto'});
       final c = await mount(tester, const PerformancePage());
       await tester.pumpAndSettle();
       await c.read(performancePrefsProvider.notifier).setFluid(false);
@@ -392,6 +395,7 @@ void main() {
 
     testWidgets('folds by default, expands 4 switches, updates AppMotionScope, and resets', (tester) async {
       window(tester);
+      SharedPreferences.setMockInitialValues({'performance.mode': 'auto'});
       final c = await mount(tester, const PerformancePage());
       await tester.pumpAndSettle();
 
@@ -456,6 +460,7 @@ void main() {
 
     testWidgets('SpotFocus targeting a detail switch opens motion details automatically', (tester) async {
       window(tester);
+      SharedPreferences.setMockInitialValues({'performance.mode': 'auto'});
       await mount(tester, const SpotFocus(target: 'text-scramble', child: PerformancePage()));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('performance-text-scramble')), findsOneWidget);
@@ -523,6 +528,7 @@ void main() {
 
   testWidgets('a real looping sprite becomes still in light mode and resumes in full', (tester) async {
     window(tester);
+    SharedPreferences.setMockInitialValues({'performance.mode': 'auto'});
     const anim = PetAnimation(
       name: 'idle',
       sheet: 'fixture.png',
@@ -559,6 +565,8 @@ void main() {
         child: PetSprite(pack: pack, anim: anim, scale: 4),
       ),
     );
+    await c.read(performancePrefsProvider.notifier).ready;
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 110));
     PetSpriteState sprite() => tester.state(find.byType(PetSprite));
     expect(sprite().frame, 1);

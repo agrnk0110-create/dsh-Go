@@ -19,6 +19,7 @@ import 'attachments.dart' show DraftAttachment, withUploadedFiles;
 import 'chat_state.dart' show PendingPrompt, SendMode;
 import 'connection_state.dart';
 import 'hosts_state.dart';
+import 'notify_state.dart' show appForegroundProvider;
 import 'sessions_state.dart';
 import 'workspaces_state.dart';
 
@@ -483,6 +484,11 @@ class AgentChatController extends Notifier<AgentChatView> {
   PendingPrompt? _pending;
   Timer? _retryTimer;
   Timer? _flushTimer;
+
+  /// A push arrived while the app was in the background. The transcript is
+  /// up to date, but the screen waits for one publication on return instead
+  /// of rebuilding for a phone nobody is looking at.
+  bool _deferredView = false;
   var _revision = 0;
   var _commandsRevision = 0;
   Completer<void>? _idle;
@@ -540,6 +546,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     _parked = false;
     _attaching = null;
     _blank();
+    ref.listen(appForegroundProvider, (_, foreground) => _onForeground(foreground));
     if (backend == null || connection == null) return _fresh();
 
     final channel = connection.client.openAgentChannel();
@@ -569,6 +576,7 @@ class AgentChatController extends Notifier<AgentChatView> {
   /// Nothing of a conversation in hand.
   void _blank() {
     _cancelFlush();
+    _deferredView = false;
     _transcript.reset(const []);
     _events = [];
     _key = null;
@@ -1020,10 +1028,31 @@ class AgentChatController extends Notifier<AgentChatView> {
   }
 
   void _scheduleFlush() {
+    if (!ref.read(appForegroundProvider)) {
+      _deferredView = true;
+      return;
+    }
     _flushTimer ??= Timer(_streamBatchWindow, () {
       _flushTimer = null;
-      if (ref.mounted) state = _view(stopping: state.stopping && _transcript.running);
+      if (!ref.mounted) return;
+      if (!ref.read(appForegroundProvider)) {
+        _deferredView = true;
+        return;
+      }
+      state = _view(stopping: state.stopping && _transcript.running);
     });
+  }
+
+  void _onForeground(bool foreground) {
+    if (!foreground) {
+      // A flush that has not fired yet still owes the screen a publication.
+      if (_flushTimer != null) _deferredView = true;
+      _cancelFlush();
+      return;
+    }
+    if (!_deferredView) return;
+    _deferredView = false;
+    if (ref.mounted) state = _view(stopping: state.stopping && _transcript.running);
   }
 
   static bool _isStreamDelta(AgentEvent event) => switch (event['type']) {
@@ -1072,8 +1101,10 @@ class AgentChatController extends Notifier<AgentChatView> {
             !state.waking;
         if (pureDelta) {
           _scheduleFlush();
-        } else {
+        } else if (ref.read(appForegroundProvider)) {
           state = _view(stopping: stopping);
+        } else {
+          _deferredView = true;
         }
         if (!_transcript.running) {
           // A turn ended, or a fact arrived between turns (the title): kept.

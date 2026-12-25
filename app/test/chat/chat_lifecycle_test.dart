@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/notify_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/share/share_entry.dart';
 import 'package:dsh_app/ui/share/share_card.dart';
@@ -308,4 +309,30 @@ void main() {
       container.dispose();
     });
   }
+
+  testWidgets('a background event skips publication and the screen catches up once on return', (tester) async {
+    final client = _Client();
+    final container = _container(client);
+    var publications = 0;
+    final sub = container.listen(chatProvider('a'), (_, _) => publications++);
+    client.watches.single.add(_snapshot('内容'));
+    await tester.pump();
+    final before = container.read(chatProvider('a'));
+    final seen = publications;
+
+    container.read(appForegroundProvider.notifier).set(false);
+    client.watches.single.add(
+      TitleChangedEvent(2, DateTime(2026), {'title': '后台改名'}, title: '后台改名', sourceKind: 'user'),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(identical(container.read(chatProvider('a')), before), isTrue);
+    expect(publications, seen);
+
+    container.read(appForegroundProvider.notifier).set(true);
+    expect(container.read(chatProvider('a')).title, '后台改名');
+    expect(publications, seen + 1);
+    sub.close();
+    container.dispose();
+    await tester.pump();
+  });
 }

@@ -137,7 +137,7 @@ class PerformancePrefsController extends Notifier<PerformancePrefs> {
       final prefs = await SharedPreferences.getInstance();
       if (!ref.mounted) return;
       state = PerformancePrefs(
-        mode: PerformanceMode.values.asNameMap()[prefs.getString(modeKey)] ?? PerformanceMode.auto,
+        mode: PerformanceMode.values.asNameMap()[prefs.getString(modeKey)] ?? PerformanceMode.light,
         blur: prefs.getBool(blurKey),
         animations: prefs.getBool(animationsKey),
         fluid: prefs.getBool(fluidKey),

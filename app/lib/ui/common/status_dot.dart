@@ -41,6 +41,7 @@ class StatusDot extends StatefulWidget {
     this.animateColor = false,
     this.alwaysBreathe = false,
     this.breatheHalfPeriod = const Duration(milliseconds: 1200),
+    this.breatheFor,
   });
 
   final StatusTone tone;
@@ -52,6 +53,11 @@ class StatusDot extends StatefulWidget {
   /// Breathe in every tone, not only [StatusTone.busy]. The chat header uses
   /// this for its connection light: green when connected, yellow when not.
   final bool alwaysBreathe;
+
+  /// With [alwaysBreathe], breathe only this long after the dot appears or
+  /// its tone changes, then rest. The header's connection light uses it so a
+  /// healthy screen is not repainted at 60fps forever just to say "connected".
+  final Duration? breatheFor;
 
   /// Half of the breathing cycle when the dot pulses.
   final Duration breatheHalfPeriod;
@@ -77,6 +83,8 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
   Animation<double>? _opacity;
   final _passive = PassiveMotionHandle();
   bool _appVisible = true;
+  Timer? _breatheWindow;
+  var _windowOpen = true;
 
   static bool _isVisibleState(AppLifecycleState? state) => switch (state) {
     null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
@@ -88,6 +96,7 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
     super.initState();
     _appVisible = _isVisibleState(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addObserver(this);
+    _openBreatheWindow();
   }
 
   @override
@@ -107,12 +116,31 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
   @override
   void didUpdateWidget(StatusDot oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.tone != widget.tone ||
+        oldWidget.alwaysBreathe != widget.alwaysBreathe ||
+        oldWidget.breatheFor != widget.breatheFor) {
+      _openBreatheWindow();
+    }
     _sync();
+  }
+
+  void _openBreatheWindow() {
+    _breatheWindow?.cancel();
+    _breatheWindow = null;
+    _windowOpen = true;
+    final window = widget.breatheFor;
+    if (!widget.alwaysBreathe || window == null) return;
+    _breatheWindow = Timer(window, () {
+      _breatheWindow = null;
+      _windowOpen = false;
+      if (mounted) _sync();
+    });
   }
 
   void _sync() {
     final tickersEnabled = TickerMode.valuesOf(context).enabled;
-    final shouldPulse = (widget.tone == StatusTone.busy || widget.alwaysBreathe) && !AppMotion.reduced(context);
+    final shouldPulse =
+        (widget.tone == StatusTone.busy || (widget.alwaysBreathe && _windowOpen)) && !AppMotion.reduced(context);
     if (shouldPulse && isDesktop) {
       // On desktop Skia, every vsync schedules a full-window swapchain present;
       // step the ambient 1.2s dot pulse at ~15 Hz instead of 120 Hz.
@@ -151,6 +179,7 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _breatheWindow?.cancel();
     _passive.dispose();
     _desktopPulse?.dispose();
     _pulse?.dispose();

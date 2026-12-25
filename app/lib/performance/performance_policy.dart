@@ -57,7 +57,10 @@ enum RefreshRateMode {
 /// Null per-feature values mean "use the current profile". Defaults are never persisted.
 class PerformancePrefs {
   const PerformancePrefs({
-    this.mode = PerformanceMode.auto,
+    // Redrawn 2026-12-25: an unset mode relaxes everything (no blur, no
+    // ambient motion) on every phone. Auto only follows low device tiers,
+    // which iOS never reports, so it kept medium/high phones at 60fps.
+    this.mode = PerformanceMode.light,
     this.blur,
     this.animations,
     this.fluid,

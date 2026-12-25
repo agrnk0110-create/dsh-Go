@@ -10,11 +10,20 @@ import 'package:dsh_app/state/agent_settings_state.dart';
 import 'package:dsh_app/state/agent_transcript_cache.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/notify_state.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> _until(bool Function() done, {Duration timeout = const Duration(seconds: 3)}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!done()) {
+    if (DateTime.now().isAfter(deadline)) fail('condition not reached within $timeout');
+    await Future<void>.delayed(Duration.zero);
+  }
+}
 
 class _AgentSocket extends StreamView<dynamic> implements WebSocket {
   _AgentSocket(_FakeAgentServer host) : this._(host, StreamController<dynamic>());
@@ -458,5 +467,176 @@ void main() {
     final permReqs = server.requests.where((r) => r['op'] == 'permission').toList();
     expect(permReqs, hasLength(1));
     expect((permReqs.single['requestId'], (permReqs.single['decision'] as Map)['kind']), ('p-old', 'allow-once'));
+  });
+
+  test('agent events arriving in the background publish once when the app returns', () async {
+    const host = HostRef.ssh('pc-bg');
+    final tempDir = await Directory.systemTemp.createTemp('agent_bg_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    SharedPreferences.setMockInitialValues({});
+
+    final server = _FakeAgentServer();
+    server.handlers['open'] = (req, s) => s.push({
+      'id': req['id'],
+      'ok': true,
+      'result': _attachment('claude', 's1'),
+    });
+    server.handlers['submit'] = (req, s) => s.push({'id': req['id'], 'ok': true, 'result': {'accepted': true}});
+
+    final client = server.client();
+    addTearDown(client.close);
+    final container = ProviderContainer(
+      overrides: [
+        activeHostProvider.overrideWith(() => _FixedHost(host)),
+        agentBackendChoiceProvider.overrideWith(() => _FixedChoice('claude')),
+        agentTranscriptCacheProvider.overrideWithValue(AgentTranscriptCache(root: () async => tempDir)),
+        activeConnectionProvider.overrideWithValue(
+          AsyncData<HostConnection?>(
+            HostConnection(client: client, isLocal: false, kind: HostKind.ssh, hostId: 'pc-bg'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(agentChatProvider, (_, _) {});
+    addTearDown(sub.close);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    expect(await container.read(agentChatProvider.notifier).send('hi'), isTrue);
+    expect(container.read(agentChatProvider).session, isNotNull);
+    expect(container.read(agentChatProvider).running, isFalse);
+    container.read(appForegroundProvider.notifier).set(false);
+    final before = container.read(agentChatProvider);
+
+    server.lastSocket!.push({
+      'op': 'events',
+      'key': 'claude/s1',
+      'events': [
+        {'type': 'turn.start', 'turn': 1, 'time': 1},
+        {'type': 'assistant.attempt.start', 'attemptId': 'a1', 'turn': 1, 'time': 1},
+      ],
+    });
+    await _until(() => container.read(agentChatProvider).transcript.running);
+    expect(identical(container.read(agentChatProvider), before), isTrue);
+
+    server.lastSocket!.push({
+      'op': 'events',
+      'key': 'claude/s1',
+      'events': [
+        {
+          'type': 'assistant.delta',
+          'attemptId': 'a1',
+          'turn': 1,
+          'time': 2,
+          'delta': {'kind': 'text', 'text': '后台一段'},
+        },
+      ],
+    });
+    await _until(
+      () => container
+          .read(agentChatProvider)
+          .transcript
+          .items
+          .whereType<AssistantChatItem>()
+          .any((item) => item.text == '后台一段'),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(identical(container.read(agentChatProvider), before), isTrue);
+
+    container.read(appForegroundProvider.notifier).set(true);
+    await _until(
+      () => container
+          .read(agentChatProvider)
+          .items
+          .whereType<AssistantChatItem>()
+          .any((item) => item.text == '后台一段'),
+    );
+    final view = container.read(agentChatProvider);
+    expect(view.running, isTrue);
+    expect(view.revision, greaterThan(before.revision));
+    expect(view.items.whereType<AssistantChatItem>().single.text, '后台一段');
+  });
+
+  test('a foreground flush still owed when the app leaves publishes on return', () async {
+    const host = HostRef.ssh('pc-bg-flush');
+    final tempDir = await Directory.systemTemp.createTemp('agent_bg_flush_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    SharedPreferences.setMockInitialValues({});
+
+    final server = _FakeAgentServer();
+    server.handlers['open'] = (req, s) => s.push({
+      'id': req['id'],
+      'ok': true,
+      'result': _attachment('claude', 's2'),
+    });
+    server.handlers['submit'] = (req, s) => s.push({'id': req['id'], 'ok': true, 'result': {'accepted': true}});
+
+    final client = server.client();
+    addTearDown(client.close);
+    final container = ProviderContainer(
+      overrides: [
+        activeHostProvider.overrideWith(() => _FixedHost(host)),
+        agentBackendChoiceProvider.overrideWith(() => _FixedChoice('claude')),
+        agentTranscriptCacheProvider.overrideWithValue(AgentTranscriptCache(root: () async => tempDir)),
+        activeConnectionProvider.overrideWithValue(
+          AsyncData<HostConnection?>(
+            HostConnection(client: client, isLocal: false, kind: HostKind.ssh, hostId: 'pc-bg-flush'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(agentChatProvider, (_, _) {});
+    addTearDown(sub.close);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    expect(await container.read(agentChatProvider.notifier).send('hi'), isTrue);
+    final sessions = server.lastSocket!;
+    sessions.push({
+      'op': 'events',
+      'key': 'claude/s2',
+      'events': [
+        {'type': 'turn.start', 'turn': 1, 'time': 1},
+        {'type': 'assistant.attempt.start', 'attemptId': 'a1', 'turn': 1, 'time': 1},
+      ],
+    });
+    await _until(() => container.read(agentChatProvider).running);
+
+    sessions.push({
+      'op': 'events',
+      'key': 'claude/s2',
+      'events': [
+        {
+          'type': 'assistant.delta',
+          'attemptId': 'a1',
+          'turn': 1,
+          'time': 2,
+          'delta': {'kind': 'text', 'text': '前台一段'},
+        },
+      ],
+    });
+    await _until(
+      () => container
+          .read(agentChatProvider)
+          .transcript
+          .items
+          .whereType<AssistantChatItem>()
+          .any((item) => item.text == '前台一段'),
+    );
+    final frozen = container.read(agentChatProvider);
+    container.read(appForegroundProvider.notifier).set(false);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(identical(container.read(agentChatProvider), frozen), isTrue);
+
+    container.read(appForegroundProvider.notifier).set(true);
+    await _until(
+      () => container
+          .read(agentChatProvider)
+          .items
+          .whereType<AssistantChatItem>()
+          .any((item) => item.text == '前台一段'),
+    );
+    final view = container.read(agentChatProvider);
+    expect(view.items.whereType<AssistantChatItem>().single.text, '前台一段');
   });
 }
