@@ -270,7 +270,9 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     _rawTravel = side.value.clamp(0.0, 1.0);
     _armed = _rawTravel >= 0.5;
     _notch = _notchAt(_rawTravel);
-    Feel.press();
+    // Picked up with the motor only: Feel.press() would pair it with a cue,
+    // and the left/right drawer gesture is silent.
+    Feel.haptic(Haptic.press);
   }
 
   /// [opening]: pixels towards fully open.

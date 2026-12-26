@@ -274,6 +274,35 @@ void main() {
       ], reason: 'it lands shut with a lighter touch than opening');
     });
 
+    testWidgets('the swipe is felt, never heard: picked up and landed with no sound cue', (tester) async {
+      await _pump(tester);
+      const channel = MethodChannel('dsh/feel');
+      final haptics = <String>[];
+      final sounds = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'haptic') haptics.add('${call.arguments}');
+        if (call.method == 'play') sounds.add('${call.arguments}');
+        return null;
+      });
+      Feel.debugReset(native: true, fineMotor: true);
+      addTearDown(() {
+        Feel.debugReset();
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      });
+
+      await _swipeOpen(tester);
+      expect(_panel, findsOneWidget);
+      await _swipe(tester, const Offset(300, 420), const Offset(400, 0), steps: 40);
+      expect(_panel, findsNothing);
+
+      expect(
+        haptics,
+        containsAll(['press', 'tap', 'tick']),
+        reason: 'the hand still feels pick-up, landing and closing',
+      );
+      expect(sounds, isEmpty, reason: 'the left/right drawer gesture is silent');
+    });
+
     testWidgets('open: right pushes it back, left keeps it, and the drawer stays out of it', (tester) async {
       await _pump(tester);
       await _swipeOpen(tester);
