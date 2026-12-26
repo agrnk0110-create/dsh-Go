@@ -246,7 +246,7 @@ void main() {
     expect(find.text('家里的 Mac'), findsOneWidget);
   });
 
-  testWidgets('service-line hosts stay out of the SSH list and the official DSH Remote row stays', (tester) async {
+  testWidgets('a linked service-line host takes the DSH Remote row instead of showing twice', (tester) async {
     final merged = sampleSsh.copyWith(serviceUrl: 'https://svc.example', relayHostId: () => 'mac');
     SharedPreferences.setMockInitialValues({
       HostsController.prefsKey: jsonEncode([merged.toJson()]),
@@ -256,32 +256,43 @@ void main() {
 
     expect(find.text('服务商线路'), findsNothing);
     expect(find.text(sampleSsh.address), findsNothing);
-    expect(find.text('家里的 Mac'), findsOneWidget);
+    expect(find.text('家里的 Mac'), findsNothing);
+    expect(find.text('电脑'), findsOneWidget);
+    expect(find.byKey(const ValueKey('remote-row-ssh-test')), findsOneWidget);
+    expect(find.byKey(const ValueKey('remote-row-mac')), findsNothing);
   });
 
-  testWidgets('an IPv6-capable service-line host offers an IPv6 direct switch', (tester) async {
+  testWidgets('a service-line host picks its route inside network details, not on the page', (tester) async {
     final service = sampleSsh.copyWith(
       serviceUrl: 'https://mac.tail345791.ts.net:8443/',
+      serviceLanUrl: 'http://192.168.1.20:8080/',
       serviceIpv6Url: 'http://[2001:db8::1]:8080/',
+      relayHostId: () => 'mac',
     );
     SharedPreferences.setMockInitialValues({
       HostsController.prefsKey: jsonEncode([service.toJson()]),
       ActiveHostController.prefsKey: const HostRef.ssh('ssh-test').encode(),
     });
+    linkStatus = const HostLinkStatus(HostLinkPhase.connected, route: 'IPv6 直连');
     await pump(tester, const RemoteScreen(), extra: [hostLinkProvider.overrideWith((ref, host) => null)]);
     await frames(tester, 8);
 
     expect(find.text('服务商线路'), findsNothing);
     expect(find.text('Tailscale Funnel'), findsNothing);
-    final toggle = find.byKey(const ValueKey('remote-ipv6-direct'));
-    await tester.scrollUntilVisible(toggle, 300);
-    await tester.pump();
-    expect(find.text('IPv6 直连'), findsOneWidget);
+    expect(find.byKey(const ValueKey('remote-ipv6-direct')), findsNothing);
+    expect(find.text('已连接 · IPv6 直连'), findsOneWidget);
 
-    await tester.tap(toggle);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(await readServiceLineRouteMode(), ServiceLineRouteMode.ipv6);
+    final entry = find.byKey(const ValueKey('remote-network-ssh-test'));
+    await tester.ensureVisible(entry);
+    await tester.tap(entry);
+    await frames(tester);
+    expect(find.text('线路'), findsOneWidget);
+    expect(find.byKey(const ValueKey('network-route-auto')), findsOneWidget);
+    expect(find.byKey(const ValueKey('network-route-ipv6')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('network-route-lan')));
+    await frames(tester);
+    expect(await readServiceLineRouteMode(), ServiceLineRouteMode.lan);
     expect(tester.takeException(), isNull);
   });
 

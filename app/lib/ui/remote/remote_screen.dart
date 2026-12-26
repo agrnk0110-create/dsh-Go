@@ -15,7 +15,6 @@ import '../../state/connection_state.dart';
 import '../../state/device_hub_state.dart';
 import '../../state/computers_state.dart';
 import '../../state/hosts_state.dart';
-import '../../state/service_line_route.dart';
 import '../../state/unified_hosts.dart';
 import '../account/account_widgets.dart' show AccountAvatar;
 import '../common/app_dialog.dart';
@@ -192,20 +191,6 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
     if (nothingHere && ref.read(activeHostProvider).isLocal) await _use(HostRef.ssh(saved.id));
   }
 
-  Future<void> _setIpv6Direct(bool on, SshHostConfig host) async {
-    await writeServiceLineRouteMode(on ? ServiceLineRouteMode.ipv6 : ServiceLineRouteMode.auto);
-    if (!mounted) return;
-    ref.invalidate(serviceLineRouteModeProvider);
-    final target = HostRef.ssh(host.id);
-    if (ref.read(activeHostProvider) == target) {
-      // The link reads the mode only when it connects: drop the old one so a
-      // fresh connection is made on the selected route.
-      ref.invalidate(hostLinkProvider(target));
-    } else if (on) {
-      await _use(target);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -216,15 +201,6 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
       for (final h in ssh)
         if (h.serviceUrl == null) h,
     ];
-    SshHostConfig? ipv6Host;
-    for (final h in ssh) {
-      if (h.serviceUrl != null && (h.serviceIpv6Url ?? '').trim().isNotEmpty) {
-        ipv6Host = h;
-        break;
-      }
-    }
-    final ipv6 = ipv6Host;
-    final ipv6Only = ref.watch(serviceLineRouteModeProvider).value == ServiceLineRouteMode.ipv6;
     final readFailed = ref.watch(hostsProvider.select((s) => s.readError != null));
     final active = ref.watch(activeHostProvider);
     final (signedIn, refreshing) = ref.watch(
@@ -265,20 +241,6 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
             onRemove: (h) => unawaited(_removeRelayHost(h)),
           ),
         _ComputersSection(onUse: (h) => unawaited(_use(h))),
-        if (ipv6 != null)
-          SettingsSection(
-            title: 'IPv6',
-            footer: const Text('只走 IPv6 直连；需要路由器放行 IPv6 入站。关闭后恢复自动选路。'),
-            children: [
-              SettingsSwitchTile(
-                key: const ValueKey('remote-ipv6-direct'),
-                title: 'IPv6 直连',
-                subtitle: '${ipv6.name} · 需要路由器放行',
-                value: ipv6Only,
-                onChanged: (value) => unawaited(_setIpv6Direct(value, ipv6)),
-              ),
-            ],
-          ),
         SettingsSection(
           title: l10n.remoteSshHosts,
           footer: Text(l10n.remoteSshRequirements),
@@ -450,6 +412,10 @@ class _ActiveCard extends ConsumerWidget {
     final view = HostStatusView.ofLink(status);
     final name = ref.watch(hostNameProvider(active)) ?? l10n.commonRemoteHost;
     final ssh = active.kind == HostKind.ssh ? ref.watch(hostsProvider).sshById(active.id) : null;
+    // A service-line host is a remote host with its own transports: its
+    // network details are where the routes get picked.
+    final serviceHost = ssh != null && ssh.serviceUrl != null && ssh.serviceUrl!.trim().isNotEmpty;
+    final hasRouteDetails = (active.kind == HostKind.relay || serviceHost) && status.isConnected;
     final computer = active.kind == HostKind.computer
         ? ref.watch(computersProvider.select((s) => s.byId(active.id)))
         : null;
@@ -482,9 +448,7 @@ class _ActiveCard extends ConsumerWidget {
       leading: OverviewGlyph(hostKindIcon(active.kind), tint: hostKindTint(active.kind)),
       title: Text(l10n.remoteActiveHost(name)),
       subtitle: InkWell(
-        onTap: active.kind == HostKind.relay && status.isConnected
-            ? () => showRemoteNetworkDetails(context, active)
-            : null,
+        onTap: hasRouteDetails ? () => showRemoteNetworkDetails(context, active) : null,
         child: Row(
           children: [
             AnimatedStatusDot(tone: view.tone, size: 7),
@@ -496,7 +460,7 @@ class _ActiveCard extends ConsumerWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (active.kind == HostKind.relay && status.isConnected) ...[
+            if (hasRouteDetails) ...[
               const SizedBox(width: 6),
               Tooltip(message: l10n.remoteNetworkDetails, child: const Icon(AppIcons.info, size: 16)),
             ],
@@ -587,6 +551,8 @@ class _ActiveCard extends ConsumerWidget {
     }
     if (status.phase == HostLinkPhase.connected) {
       if (address != null) return appL10n.remoteConnectedSsh(address);
+      final route = status.route;
+      if (route != null && route.isNotEmpty) return '${appL10n.remoteConnected} · $route';
       final path = status.network?.path ?? status.path;
       return path == null ? appL10n.remoteConnectedEncrypted : appL10n.remoteConnectedVia(path.label);
     }
@@ -1008,6 +974,7 @@ class _RelayHostsSection extends ConsumerWidget {
     final account = ref.watch(relayAccountProvider).value ?? const RelayAccountState();
     final computers = ref.watch(computersProvider.select((s) => s.computers));
     final hosts = unmergedRelayHosts(account.hosts, computers);
+    final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
     // All DSH Remote hosts are already merged under paired computers: avoid duplicating or showing empty copy.
     if (!account.hostsFailed && account.hosts.isNotEmpty && hosts.isEmpty) return const SizedBox.shrink();
     final active = ref.watch(activeHostProvider);
@@ -1035,15 +1002,83 @@ class _RelayHostsSection extends ConsumerWidget {
           )
         else
           for (final h in hosts)
-            _RelayRow(
-              host: h,
-              active: active == HostRef.relay(h.id),
-              onTap: h.online || active == HostRef.relay(h.id)
-                  ? () => onUse(HostRef.relay(h.id, name: h.name))
-                  : () => onOffline(h),
-              onRemove: canRemove && !h.online && active != HostRef.relay(h.id) ? () => onRemove(h) : null,
-            ),
+            // One computer, one row: when a service-line host is linked to
+            // this DSH Remote host it takes the row, and the relay becomes
+            // just another route inside its network details.
+            if (linkedServiceHost(ssh, h.id) case final service?)
+              _ServiceHostRow(
+                host: service,
+                relay: h,
+                active: active == HostRef.ssh(service.id),
+                onTap: () => onUse(HostRef.ssh(service.id)),
+              )
+            else
+              _RelayRow(
+                host: h,
+                active: active == HostRef.relay(h.id),
+                onTap: h.online || active == HostRef.relay(h.id)
+                    ? () => onUse(HostRef.relay(h.id, name: h.name))
+                    : () => onOffline(h),
+                onRemove: canRemove && !h.online && active != HostRef.relay(h.id) ? () => onRemove(h) : null,
+              ),
       ],
+    );
+  }
+}
+
+/// A service-line host that is also the DSH Remote account's host. The relay
+/// record still supplies the online/platform line; the row itself is the
+/// service-line host, which is what the active selection and link use.
+class _ServiceHostRow extends ConsumerWidget {
+  const _ServiceHostRow({required this.host, required this.relay, required this.active, required this.onTap});
+
+  final SshHostConfig host;
+  final RelayHost relay;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final hostRef = HostRef.ssh(host.id);
+    final status = active ? ref.watch(hostLinkStatusProvider(hostRef)).value : null;
+    final view = status == null ? HostStatusView.ofRelayHost(relay) : HostStatusView.ofLink(status);
+    final connected = status?.isConnected == true;
+    final route = connected ? status!.route : null;
+    return Semantics(
+      key: ValueKey('remote-row-${host.id}'),
+      selected: active,
+      inMutuallyExclusiveGroup: true,
+      child: SettingsTile(
+        icon: hostKindIcon(HostKind.ssh),
+        tinted: false,
+        title: host.name,
+        subtitle: relay.subtitle,
+        onTap: onTap,
+        value: KeyedSubtree(
+          key: ValueKey('remote-status-${host.id}'),
+          child: connected
+              ? Tooltip(
+                  message: l10n.remoteNetworkDetails,
+                  child: TextButton.icon(
+                    key: ValueKey('remote-network-${host.id}'),
+                    onPressed: () => showRemoteNetworkDetails(context, hostRef),
+                    icon: const Icon(AppIcons.info, size: 16),
+                    label: Text(route ?? l10n.remoteNetworkDetails),
+                  ),
+                )
+              : _HostState(view),
+        ),
+        trailing: SizedBox(
+          width: 28,
+          height: 36,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: active ? Icon(AppIcons.selected, size: 20, color: Theme.of(context).colorScheme.primary) : null,
+          ),
+        ),
+        chevron: false,
+      ),
     );
   }
 }
