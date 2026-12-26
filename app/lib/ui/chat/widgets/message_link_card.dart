@@ -1,6 +1,6 @@
 // A message's links: bare http(s) URLs lifted out of the prose and collected
 // into one quiet card under it. The prose keeps its flow; a code span, a code
-// block, an image or an authored [label](url) link is left exactly as it was.
+// block, an image or a worded [label](url) link is left exactly as it was.
 
 import 'dart:async';
 
@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../l10n/l10n.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
+import 'message_actions.dart' show copyMessage;
 
 /// One absolute http(s) URL found in a message.
 class MessageLink {
@@ -18,7 +19,7 @@ class MessageLink {
   final String url;
   final Uri uri;
 
-  String get host => uri.host;
+  String get host => uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
 
   /// What the host does not say: the path, query and fragment, for the
   /// smaller second line. A bare host still gets something to read.
@@ -47,7 +48,7 @@ class _Span {
 }
 
 final _url = RegExp(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+", caseSensitive: false);
-final _inlineLink = RegExp(r'!?\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)');
+final _inlineLink = RegExp(r'!?\[([^\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)');
 final _angleUrl = RegExp(r'<https?://[^\s<>]+>', caseSensitive: false);
 final _htmlTag = RegExp(r'</?[A-Za-z][^>\n]*>');
 final _fenceOpening = RegExp(r'^[ \t]{0,3}(`{3,}|~{3,})');
@@ -57,9 +58,10 @@ final _referenceDefinition = RegExp(r'^[ \t]{0,3}\[[^\]]+\]:');
 /// removed.
 ///
 /// [markdown] protects the syntax a Markdown body renders rather than shows:
-/// fenced / indented / inline code, images, authored links, HTML tags and
-/// reference definitions. A user bubble is plain text, so there only the URL
-/// has to be recognised.
+/// fenced / indented / inline code, images, worded authored links, HTML tags
+/// and reference definitions. A link whose label is the URL itself (what chat
+/// replies usually write) counts as a bare URL: its whole markdown is lifted.
+/// A user bubble is plain text, so there only the URL has to be recognised.
 MessageLinkScan scanMessageLinks(String source, {bool markdown = true}) {
   if (source.isEmpty) return const MessageLinkScan(text: '', links: []);
 
@@ -99,6 +101,18 @@ MessageLinkScan scanMessageLinks(String source, {bool markdown = true}) {
       break;
     }
     return raw.isEmpty ? null : raw;
+  }
+
+  /// The destination of a markdown link, without its optional <angle> wrapper
+  /// or title. Null unless it is an absolute http(s) URL.
+  String? linkTarget(String raw) {
+    var url = raw.trim();
+    if (url.startsWith('<') && url.endsWith('>')) url = url.substring(1, url.length - 1).trim();
+    final space = RegExp(r'\s').firstMatch(url);
+    if (space != null) url = url.substring(0, space.start);
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) return null;
+    return url;
   }
 
   bool lineStart(int at) => at == 0 || source.codeUnitAt(at - 1) == 0x0A;
@@ -177,6 +191,15 @@ MessageLinkScan scanMessageLinks(String source, {bool markdown = true}) {
       if (char == '[' || (char == '!' && i + 1 < source.length && source[i + 1] == '[')) {
         final authored = _inlineLink.matchAsPrefix(source, i);
         if (authored != null) {
+          final isImage = authored[0]!.startsWith('!');
+          final target = isImage ? null : linkTarget(authored[2]!);
+          // Chat replies often write `[http://host/path](http://host/path)`.
+          // That label is just the URL, so treat it like a bare URL. A
+          // worded label ("[说明](…)" or "[见第 3 节](…)") carries meaning and
+          // stays in the sentence as authored.
+          if (target != null && authored[1]!.trim() == target) {
+            record(target, i, authored.end);
+          }
           i = authored.end;
           continue;
         }
@@ -330,56 +353,60 @@ class _LinkRow extends StatelessWidget {
     final colors = DshColors.of(context);
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
+    void copy() => unawaited(copyMessage(context, link.url));
+
     return Semantics(
       button: true,
       label: '${l10n.commonOpen} ${link.host}${link.detail}',
+      excludeSemantics: true,
+      onTap: () => _openLink(link),
+      onLongPress: copy,
       child: InkWell(
         onTap: () => _openLink(link),
-        child: ExcludeSemantics(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              child: Row(
-                children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: primary.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(AppIcons.web, size: 18, color: primary),
+        onLongPress: copy,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(11),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          link.host,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700, height: 1.25),
+                  child: Icon(AppIcons.web, size: 18, color: primary),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        link.host,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700, height: 1.25),
+                      ),
+                      Text(
+                        link.detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.textTertiary,
+                          fontSize: 12.5,
+                          height: 1.3,
                         ),
-                        Text(
-                          link.detail,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.textTertiary,
-                            fontSize: 12.5,
-                            height: 1.3,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Icon(AppIcons.openLink, size: 17, color: primary),
-                ],
-              ),
+                ),
+                const SizedBox(width: 8),
+                Icon(AppIcons.openLink, size: 17, color: primary),
+              ],
             ),
           ),
         ),
