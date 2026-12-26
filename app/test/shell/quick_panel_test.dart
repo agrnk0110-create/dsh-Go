@@ -173,7 +173,7 @@ void main() {
       expect(_panel, findsOneWidget);
     });
 
-    testWidgets('a fling lands a few pixels over the edge on its weight, then rests exactly there', (tester) async {
+    testWidgets('a fling tips well past the edge on its bounce, then rests exactly there', (tester) async {
       await _pump(tester);
       await tester.fling(find.byType(HomeShell), const Offset(-80, 0), 3000);
       await tester.pump();
@@ -184,10 +184,10 @@ void main() {
       }
       expect(
         furthest,
-        greaterThan(_panelWidth + 3),
-        reason: 'the landing springs over the edge a little: that is the weight',
+        greaterThan(_panelWidth + 20),
+        reason: '01 轻云一弹 tips 28–37px past the edge on a 334pt drawer: that is the Q',
       );
-      expect(furthest, lessThan(_panelWidth + 18), reason: 'a bump on landing, not a leap past the screen');
+      expect(furthest, lessThan(_panelWidth + 42), reason: 'a visible bounce on landing, not a leap past the screen');
       expect(_panelIn(tester), _panelWidth);
       await tester.fling(find.byType(HomeShell), const Offset(80, 0), 3000);
       await pumpFrames(tester, 8);

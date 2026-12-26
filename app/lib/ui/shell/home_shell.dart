@@ -71,7 +71,7 @@ import 'system_entry_host.dart';
 /// The drawer is driven by one [AnimationController] that a swipe moves
 /// continuously (right to open, left to push back, same finger), so the drawer
 /// follows the hand instead of playing a canned animation. Letting go hands it
-/// to a spring that tips just past the edge and settles; the page underneath
+/// to a spring that tips out past the edge and settles; the page underneath
 /// drifts with it. Only the overlay and that translate rebuild per frame; the
 /// chat's own content never does.
 ///
