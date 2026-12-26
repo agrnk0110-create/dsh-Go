@@ -138,7 +138,7 @@ void main() {
     expect(maximum, greaterThan(0));
   });
 
-  testWidgets('real ChatController coalesces 1000 deltas into ten virtual 100 ms publications', (tester) async {
+  testWidgets('real ChatController coalesces 1000 deltas into two virtual 500 ms light publications', (tester) async {
     final client = _StreamClient();
     final container = ProviderContainer(
       overrides: [activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: client, isLocal: true)))],
@@ -164,20 +164,20 @@ void main() {
     publications = 0;
     client.events.add(const AssistantStreamStarted('attempt', 0, turn: 1, step: 1, startedAfterSeq: 0));
     final time = DateTime(2026, 10, 28);
-    for (var window = 0; window < 10; window++) {
-      for (var offset = 0; offset < 100; offset++) {
-        final index = window * 100 + offset;
+    for (var window = 0; window < 2; window++) {
+      for (var offset = 0; offset < 500; offset++) {
+        final index = window * 500 + offset;
         client.events.add(
           AssistantChunkEvent('attempt', index + 1, index: index, time: time, chunk: const TextDeltaChunk(0, 'x')),
         );
       }
       await tester.pump();
       expect(publications, window);
-      await tester.pump(const Duration(milliseconds: 99));
+      await tester.pump(const Duration(milliseconds: 499));
       expect(publications, window);
       await tester.pump(const Duration(milliseconds: 1));
       expect(publications, window + 1);
-      expect(subscription.read().items.whereType<AssistantChatItem>().single.text.length, (window + 1) * 100);
+      expect(subscription.read().items.whereType<AssistantChatItem>().single.text.length, (window + 1) * 500);
     }
     debugPrint('[WORK] real controller delta events=1000 publications=$publications virtual time=1000ms');
     disposeContainer();

@@ -42,6 +42,7 @@ void main() {
         expect(policy.autoStartLocal, isFalse);
         expect(policy.recommendRemote, !full);
         expect(policy.keepEngineInBackground, isFalse);
+        expect(policy.streamPublishWindow, full ? const Duration(milliseconds: 100) : const Duration(milliseconds: 500));
       });
     }
 
@@ -52,12 +53,14 @@ void main() {
       );
       expect(full.blur, isTrue);
       expect(full.reduceMotion, isFalse);
+      expect(full.streamPublishWindow, const Duration(milliseconds: 100));
       final light = PerformanceDefaults.resolve(
         snapshot(DeviceTier.high),
         const PerformancePrefs(mode: PerformanceMode.light),
       );
       expect(light.blur, isFalse);
       expect(light.autoStartLocal, isFalse);
+      expect(light.streamPublishWindow, const Duration(milliseconds: 500));
     });
 
     test('a temporary thermal profile does not rewrite explicit effect choices', () {

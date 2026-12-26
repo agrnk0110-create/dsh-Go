@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../companion/companion_state.dart';
 import '../diagnostics/app_error_log.dart';
 import '../l10n/l10n.dart';
+import '../performance/performance_state.dart';
 import '../usage/usage_stats.dart';
 import 'attachments.dart';
 import 'chat_error_text.dart';
@@ -1045,7 +1046,7 @@ class ChatController extends Notifier<ChatState> {
               if (!_syncReady.isCompleted) _syncReady.complete(true);
               _activateInteraction();
             } else if (changed) {
-              _schedule();
+              _schedule(streamDelta: _isStreamDelta(event));
             }
           },
           onError: (Object e, StackTrace stack) {
@@ -1304,17 +1305,36 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
-  /// The streaming publication window: ten publications per second, still
-  /// far above reading speed. On a phone every publication lays the live
-  /// draft out again; at 30 Hz that was a third of the frame budget spent on
-  /// text the next delta immediately invalidated.
-  static const streamPublishWindow = Duration(milliseconds: 100);
+  /// The streaming publication interval from the performance profile: 100 ms
+  /// normally, 500 ms in lightweight (2 Hz, still far above reading speed).
+  /// On a phone every publication lays the live draft out again; the slower
+  /// cadence gives that frame work back on the tier that already gave up its
+  /// animations. Non-streaming events keep the normal window so a sent
+  /// message, a stop or an approval never waits half a second.
+  Duration get _streamPublishWindow => ref.read(performanceDefaultsProvider).streamPublishWindow;
 
-  /// Coalesces streaming updates to one rebuild per [streamPublishWindow].
-  void _schedule() {
+  /// Only the streaming flow may wait for the slower lightweight window:
+  /// the attempt start and its text, reasoning and tool-call argument chunks.
+  /// Stream end, durable events and local state changes flush on the normal
+  /// window.
+  static bool _isStreamDelta(DshEvent event) => switch (event) {
+    AssistantStreamStarted() => true,
+    AssistantChunkEvent(:final chunk) =>
+      chunk is TextDeltaChunk || chunk is ReasoningDeltaChunk || chunk is ToolCallDeltaChunk,
+    _ => false,
+  };
+
+  /// Coalesces updates; a pure streaming delta in lightweight waits
+  /// [_streamPublishWindow], everything else flushes on the normal window.
+  void _schedule({bool streamDelta = false}) {
     _dirty = true;
     if (!_appVisible) return;
-    _flush ??= Timer(streamPublishWindow, () {
+    if (_flush != null) {
+      // A structural change must not wait behind a slower streaming window.
+      if (streamDelta) return;
+      _flush!.cancel();
+    }
+    _flush = Timer(streamDelta ? _streamPublishWindow : streamPublishWindowNormal, () {
       _flush = null;
       if (_dirty) _publish();
     });

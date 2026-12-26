@@ -54,6 +54,13 @@ enum RefreshRateMode {
   system,
 }
 
+/// How often streaming text is published: ten times a second normally,
+/// still far above reading speed. Lightweight drops to twice a second (500
+/// ms) — a phone that has given up animation also stops laying out a live
+/// draft ten times a second for text nobody can read that fast.
+const Duration streamPublishWindowNormal = Duration(milliseconds: 100);
+const Duration streamPublishWindowLight = Duration(milliseconds: 500);
+
 /// Null per-feature values mean "use the current profile". Defaults are never persisted.
 class PerformancePrefs {
   const PerformancePrefs({
@@ -198,6 +205,10 @@ class PerformanceDefaults {
   final bool petEnabled;
   final bool autoStartLocal;
   final bool recommendRemote;
+
+  /// The streaming publication interval for this profile: 100 ms, or 500 ms
+  /// in lightweight.
+  Duration get streamPublishWindow => lightweight ? streamPublishWindowLight : streamPublishWindowNormal;
 
   /// Reserved for 7b. No tier opts into extra background residency by default.
   bool get keepEngineInBackground => false;

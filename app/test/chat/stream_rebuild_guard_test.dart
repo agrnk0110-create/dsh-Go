@@ -368,7 +368,7 @@ void main() {
     await g.unmount(tester);
   });
 
-  testWidgets('a live draft publishes on the 100 ms window', (tester) async {
+  testWidgets('a live draft publishes on the 500 ms lightweight window', (tester) async {
     final g = _Guard();
     addTearDown(g.dispose);
     await g.mount(tester);
@@ -380,28 +380,28 @@ void main() {
     String draft() => g.state.items.whereType<AssistantChatItem>().last.text;
     expect(draft(), '开始');
 
-    // Every draft — short or long — waits for the one 100 ms window.
+    // Every draft — short or long — waits for the one lightweight window.
     g.chunk(const TextDeltaChunk(0, '短'));
-    await tester.pump(const Duration(milliseconds: 99));
-    expect(draft(), '开始', reason: 'the window is 100 ms');
+    await tester.pump(const Duration(milliseconds: 499));
+    expect(draft(), '开始', reason: 'the lightweight window is 500 ms');
     await tester.pump(const Duration(milliseconds: 1));
     expect(draft(), '开始短');
 
     g.chunk(TextDeltaChunk(0, '字' * 2000));
-    await tester.pump(const Duration(milliseconds: 99));
+    await tester.pump(const Duration(milliseconds: 499));
     expect(draft(), '开始短');
     await tester.pump(const Duration(milliseconds: 1));
     expect(draft().length, 2003);
 
     g.chunk(const TextDeltaChunk(0, '续'));
-    await tester.pump(const Duration(milliseconds: 99));
+    await tester.pump(const Duration(milliseconds: 499));
     expect(draft().length, 2003);
     await tester.pump(const Duration(milliseconds: 1));
     expect(draft().endsWith('续'), isTrue);
     await g.unmount(tester);
   });
 
-  testWidgets('reasoning publishes on the same 100 ms window', (tester) async {
+  testWidgets('reasoning publishes on the same 500 ms window', (tester) async {
     final g = _Guard();
     addTearDown(g.dispose);
     await g.mount(tester);
@@ -413,10 +413,31 @@ void main() {
     expect(g.state.items.whereType<AssistantChatItem>().last.reasoning, '想');
 
     g.chunk(ReasoningDeltaChunk(0, '思' * 2000));
-    await tester.pump(const Duration(milliseconds: 99));
+    await tester.pump(const Duration(milliseconds: 499));
     expect(g.state.items.whereType<AssistantChatItem>().last.reasoning, '想');
     await tester.pump(const Duration(milliseconds: 1));
     expect(g.state.items.whereType<AssistantChatItem>().last.reasoning.length, 2001);
+    await g.unmount(tester);
+  });
+
+  testWidgets('lightweight keeps the 100 ms window for a structural event after a pending draft', (tester) async {
+    final g = _Guard();
+    addTearDown(g.dispose);
+    await g.mount(tester);
+    g.snapshot();
+    await g.settle(tester);
+    g.startStream();
+    g.chunk(const TextDeltaChunk(0, '开始'));
+    await g.settle(tester);
+    String draft() => g.state.items.whereType<AssistantChatItem>().last.text;
+
+    g.chunk(const TextDeltaChunk(0, '续'));
+    await tester.pump(const Duration(milliseconds: 10));
+    g.log('step/start', {'turn': 4, 'step': 3});
+    await tester.pump(const Duration(milliseconds: 99));
+    expect(draft().endsWith('续'), isFalse, reason: 'the structural event flushes on the 100 ms window');
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(draft().endsWith('续'), isTrue, reason: 'a structural change must not wait for the 500 ms draft window');
     await g.unmount(tester);
   });
 
@@ -480,7 +501,7 @@ void main() {
     expect(stable.active, isFalse);
     for (var i = 0; i < 3; i++) {
       g.chunk(const TextDeltaChunk(1, '字'));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(tester.widget<ThinkingPill>(pill), same(stable));
     }
     expect(g.state.items.whereType<AssistantChatItem>().last.text, '答字字字');
@@ -595,7 +616,7 @@ void main() {
     var previous = active.widget;
     for (var i = 0; i < _deltas; i++) {
       g.chunk(const TextDeltaChunk(0, '字'));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(forwardChild(tool), same(completed));
       expect(completed.widget, same(fixed));
       expect(active.widget, isNot(same(previous)));
@@ -661,7 +682,7 @@ void main() {
     try {
       for (var i = 0; i < _deltas; i++) {
         g.chunk(ToolCallDeltaChunk(1, id: 'c5', argumentsDelta: 'final x$i = $i;'));
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 500));
       }
     } finally {
       debugOnRebuildDirtyWidget = previous;
@@ -670,7 +691,7 @@ void main() {
     expect(tester.element(frame), same(element));
     expect(builds, 0);
     g.chunk(const ToolCallDeltaChunk(1, id: 'c5', argumentsDelta: '","file_path":"b.dart"}'));
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 500));
     expect(find.descendant(of: frame, matching: find.text('b.dart')), findsOneWidget);
     await g.unmount(tester);
   });
