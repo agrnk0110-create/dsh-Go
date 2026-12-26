@@ -33,6 +33,7 @@ class SessionTile extends StatelessWidget {
     this.indent = 0,
     this.selecting = false,
     this.selected = false,
+    this.badge,
   });
 
   final String title;
@@ -55,6 +56,9 @@ class SessionTile extends StatelessWidget {
   final double indent;
   final bool selecting;
   final bool selected;
+
+  /// Optional plugin badge slot rendered beside the title (`drawer.sessionBadge`).
+  final Widget? badge;
 
   static const height = 44.0;
 
@@ -170,6 +174,7 @@ class SessionTile extends StatelessWidget {
                       ),
                     ),
                   ],
+                  ?badge,
                   if (pinned) ...[
                     const SizedBox(width: 8),
                     Icon(AppIcons.pinActive, size: 14, color: colors.textTertiary),
