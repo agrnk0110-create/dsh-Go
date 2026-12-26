@@ -31,6 +31,9 @@ enum StatusTone {
 
 /// 状态圆点。[StatusTone.busy] 时缓慢呼吸(透明度 1 ↔ 0.35)。
 ///
+/// [alwaysBreathe] 可让任意 tone 也呼吸(连接灯)。[breatheStep] 用定时步进
+/// 代替逐帧动画,常驻呼吸也只重绘这颗点。
+///
 /// 颜色**不是唯一信号**:旁边总要配文字("运行中"/"已停止"),
 /// 色弱用户和读屏都靠文字。
 class StatusDot extends StatefulWidget {
@@ -41,6 +44,8 @@ class StatusDot extends StatefulWidget {
     this.animateColor = false,
     this.alwaysBreathe = false,
     this.breatheHalfPeriod = const Duration(milliseconds: 1200),
+    this.breatheMinOpacity = 0.35,
+    this.breatheStep,
     this.breatheFor,
   });
 
@@ -62,6 +67,14 @@ class StatusDot extends StatefulWidget {
   /// Half of the breathing cycle when the dot pulses.
   final Duration breatheHalfPeriod;
 
+  /// Lowest opacity of the breath; the peak is always fully opaque.
+  final double breatheMinOpacity;
+
+  /// When set, the breath steps once per interval instead of every vsync.
+  /// The header's connection light steps at 10 Hz so a permanent breath
+  /// repaints the dot ten times a second rather than sixty or a hundred-twenty.
+  final Duration? breatheStep;
+
   static Color colorFor(BuildContext context, StatusTone tone) {
     final colors = DshColors.of(context);
     return switch (tone) {
@@ -79,8 +92,9 @@ class StatusDot extends StatefulWidget {
 
 class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   AnimationController? _pulse;
-  _DesktopPulseAnimation? _desktopPulse;
+  _SteppedPulseAnimation? _steppedPulse;
   Animation<double>? _opacity;
+  double _pulseFloor = 0.35;
   final _passive = PassiveMotionHandle();
   bool _appVisible = true;
   Timer? _breatheWindow;
@@ -141,10 +155,13 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
     final tickersEnabled = TickerMode.valuesOf(context).enabled;
     final shouldPulse =
         (widget.tone == StatusTone.busy || (widget.alwaysBreathe && _windowOpen)) && !AppMotion.reduced(context);
-    if (shouldPulse && isDesktop) {
-      // On desktop Skia, every vsync schedules a full-window swapchain present;
-      // step the ambient 1.2s dot pulse at ~15 Hz instead of 120 Hz.
-      final pulse = _desktopPulse ??= _DesktopPulseAnimation();
+    // A permanent breath must not schedule a frame per vsync: on desktop Skia
+    // that is a full-window swapchain present, on phones a needless wake-up.
+    // Step the opacity on a timer instead; desktop busy dots keep their 15 Hz.
+    final step = widget.breatheStep ?? (isDesktop ? const Duration(milliseconds: 66) : null);
+    if (shouldPulse && step != null) {
+      final pulse = _steppedPulse ??= _SteppedPulseAnimation();
+      pulse.configure(step: step, halfPeriod: widget.breatheHalfPeriod, minOpacity: widget.breatheMinOpacity);
       _opacity = pulse;
       if (tickersEnabled && _appVisible) {
         pulse.start();
@@ -153,20 +170,23 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
       }
       _passive.setActive(false);
     } else if (shouldPulse) {
-      _desktopPulse?.stop();
+      _steppedPulse?.stop();
       final pulse = _pulse ??= AnimationController(
         vsync: this,
         duration: widget.breatheHalfPeriod,
       );
       final periodChanged = pulse.duration != widget.breatheHalfPeriod;
       if (periodChanged) pulse.duration = widget.breatheHalfPeriod;
-      _opacity = _opacity == null || identical(_opacity, _desktopPulse)
-          ? pulse.drive(Tween(begin: 1.0, end: 0.35).chain(CurveTween(curve: AppMotion.std)))
-          : _opacity;
+      if (_opacity == null || identical(_opacity, _steppedPulse) || _pulseFloor != widget.breatheMinOpacity) {
+        _opacity = pulse.drive(
+          Tween(begin: 1.0, end: widget.breatheMinOpacity).chain(CurveTween(curve: AppMotion.std)),
+        );
+        _pulseFloor = widget.breatheMinOpacity;
+      }
       if (!pulse.isAnimating || periodChanged) pulse.repeat(reverse: true);
       _passive.setActive(tickersEnabled);
     } else {
-      _desktopPulse?.stop();
+      _steppedPulse?.stop();
       if (_pulse case final pulse?) {
         pulse
           ..stop()
@@ -181,7 +201,7 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
     WidgetsBinding.instance.removeObserver(this);
     _breatheWindow?.cancel();
     _passive.dispose();
-    _desktopPulse?.dispose();
+    _steppedPulse?.dispose();
     _pulse?.dispose();
     super.dispose();
   }
@@ -208,31 +228,46 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
   }
 }
 
-/// Low-frequency (15 Hz) smooth breathing [Animation] for desktop [StatusDot]s,
-/// keeping a gentle 1.2s half-cycle while avoiding 120 Hz full-window presents.
-class _DesktopPulseAnimation extends Animation<double>
+/// Low-frequency smooth breathing [Animation] driven by a [Timer] instead of
+/// vsync, for dots that must stay alive without holding a ticker: the header
+/// connection light (10 Hz) and desktop [StatusDot]s (15 Hz, avoiding a
+/// full-window swapchain present per vsync).
+class _SteppedPulseAnimation extends Animation<double>
     with AnimationEagerListenerMixin, AnimationLocalListenersMixin, AnimationLocalStatusListenersMixin {
-  static const _stepInterval = Duration(milliseconds: 66);
-  static const _halfCycleMs = 1200.0;
-  static const _phaseStep = 66.0 / _halfCycleMs;
-
   Timer? _timer;
   double _phase = 0;
+  Duration _step = const Duration(milliseconds: 66);
+  Duration _halfPeriod = const Duration(milliseconds: 1200);
+  double _minOpacity = 0.35;
 
   @override
   double get value {
     final t = _phase <= 1.0 ? _phase : 2.0 - _phase;
-    return 1.0 + (0.35 - 1.0) * AppMotion.std.transform(t.clamp(0.0, 1.0));
+    return 1.0 + (_minOpacity - 1.0) * AppMotion.std.transform(t.clamp(0.0, 1.0));
   }
 
   @override
   AnimationStatus get status =>
       _timer == null ? AnimationStatus.dismissed : (_phase <= 1.0 ? AnimationStatus.forward : AnimationStatus.reverse);
 
+  /// Takes new breath settings; a running pulse restarts from full brightness.
+  void configure({required Duration step, required Duration halfPeriod, required double minOpacity}) {
+    if (_step == step && _halfPeriod == halfPeriod && _minOpacity == minOpacity) return;
+    _step = step;
+    _halfPeriod = halfPeriod;
+    _minOpacity = minOpacity;
+    if (_timer != null) {
+      _timer!.cancel();
+      _timer = null;
+      _phase = 0;
+      notifyListeners();
+    }
+  }
+
   void start() {
     if (_timer != null) return;
-    _timer = Timer.periodic(_stepInterval, (_) {
-      _phase = (_phase + _phaseStep) % 2.0;
+    _timer = Timer.periodic(_step, (_) {
+      _phase = (_phase + _step.inMicroseconds / _halfPeriod.inMicroseconds) % 2.0;
       notifyListeners();
     });
   }
