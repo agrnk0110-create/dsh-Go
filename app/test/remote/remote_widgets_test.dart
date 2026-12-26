@@ -11,6 +11,7 @@ import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/service_line_route.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/remote/agent_backend_section.dart';
 import 'package:dsh_app/ui/remote/host_switcher.dart';
@@ -69,9 +70,9 @@ void main() {
     localRuntimeProvider.overrideWith(() => FakeRuntime(const LocalRuntimeState(loaded: true, status: runningStatus))),
   ];
 
-  Future<ProviderContainer> pump(WidgetTester tester, Widget home) async {
+  Future<ProviderContainer> pump(WidgetTester tester, Widget home, {List<Override> extra = const []}) async {
     usePhoneSurface(tester);
-    await tester.pumpWidget(goldenApp(home: home, brightness: Brightness.light, overrides: overrides()));
+    await tester.pumpWidget(goldenApp(home: home, brightness: Brightness.light, overrides: [...overrides(), ...extra]));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     return ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
@@ -245,7 +246,7 @@ void main() {
     expect(find.text('家里的 Mac'), findsOneWidget);
   });
 
-  testWidgets('a linked service-line host owns its DSH Remote row and has no unlink control', (tester) async {
+  testWidgets('service-line hosts stay out of the SSH list and the official DSH Remote row stays', (tester) async {
     final merged = sampleSsh.copyWith(serviceUrl: 'https://svc.example', relayHostId: () => 'mac');
     SharedPreferences.setMockInitialValues({
       HostsController.prefsKey: jsonEncode([merged.toJson()]),
@@ -253,22 +254,35 @@ void main() {
     await pump(tester, const RemoteScreen());
     await frames(tester, 8);
 
-    expect(find.text('服务商线路'), findsOneWidget);
-    expect(find.text('家里的 Mac'), findsNothing, reason: 'the linked DSH Remote row is folded into the service-line host');
-    expect(find.byKey(ValueKey('service-line-unlink-${sampleSsh.id}')), findsNothing);
-    expect(find.text('解除与 DSH Remote 的关联'), findsNothing);
+    expect(find.text('服务商线路'), findsNothing);
+    expect(find.text(sampleSsh.address), findsNothing);
+    expect(find.text('家里的 Mac'), findsOneWidget);
   });
 
-  testWidgets('service-line rows do not repeat a provider name under the host', (tester) async {
-    final service = sampleSsh.copyWith(serviceUrl: 'https://mac.tail345791.ts.net:8443/');
+  testWidgets('an IPv6-capable service-line host offers an IPv6 direct switch', (tester) async {
+    final service = sampleSsh.copyWith(
+      serviceUrl: 'https://mac.tail345791.ts.net:8443/',
+      serviceIpv6Url: 'http://[2001:db8::1]:8080/',
+    );
     SharedPreferences.setMockInitialValues({
       HostsController.prefsKey: jsonEncode([service.toJson()]),
+      ActiveHostController.prefsKey: const HostRef.ssh('ssh-test').encode(),
     });
-    await pump(tester, const RemoteScreen());
+    await pump(tester, const RemoteScreen(), extra: [hostLinkProvider.overrideWith((ref, host) => null)]);
     await frames(tester, 8);
 
-    expect(find.text('服务商线路'), findsOneWidget);
+    expect(find.text('服务商线路'), findsNothing);
     expect(find.text('Tailscale Funnel'), findsNothing);
+    final toggle = find.byKey(const ValueKey('remote-ipv6-direct'));
+    await tester.scrollUntilVisible(toggle, 300);
+    await tester.pump();
+    expect(find.text('IPv6 直连'), findsOneWidget);
+
+    await tester.tap(toggle);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(await readServiceLineRouteMode(), ServiceLineRouteMode.ipv6);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the host switcher does not repeat a provider name under the host', (tester) async {
@@ -500,14 +514,9 @@ void main() {
     expect(find.text('已移除「旧 NAS」'), findsOneWidget);
   });
 
-  testWidgets('offline relay host removal surfaces unsupported server error with web console shortcut', (
-    tester,
-  ) async {
+  testWidgets('offline relay host removal surfaces unsupported server error with web console shortcut', (tester) async {
     relay.hosts = [const RelayHost(id: 'stale-nas', name: '旧 NAS', online: false, platform: 'linux')];
-    relay.removeError = const HostLinkError(
-      HostLinkErrorKind.unavailable,
-      '当前服务器暂不支持直接移除设备，请前往网页控制台管理',
-    );
+    relay.removeError = const HostLinkError(HostLinkErrorKind.unavailable, '当前服务器暂不支持直接移除设备，请前往网页控制台管理');
     await pump(tester, const RemoteScreen());
     await frames(tester, 3);
 
