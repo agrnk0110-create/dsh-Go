@@ -1,5 +1,5 @@
 // 模型在跑时的外圈「双彗星巡边」流光（lib/ui/shell/running_aurora.dart）：
-// 何时亮、何时停，轻量档的 20 Hz 步进，以及系统减弱动效时的静止帧。
+// 何时亮、何时停，轻量档的 10 Hz 步进，以及系统减弱动效时的静止帧。
 
 import 'package:dsh_app/performance/performance_state.dart';
 import 'package:dsh_app/state/agent_backend_state.dart';
@@ -69,7 +69,7 @@ RunningAuroraPainter painterOf(WidgetTester tester) =>
     tester.widget<CustomPaint>(find.byKey(const ValueKey('running-aurora'))).painter! as RunningAuroraPainter;
 
 void main() {
-  testWidgets('light tier: fades in, steps at 20 Hz, fades out and stops when the run ends', (tester) async {
+  testWidgets('light tier: fades in, steps at 10 Hz, fades out and stops when the run ends', (tester) async {
     await pumpAurora(tester, active: true);
     final glow = painterOf(tester);
     expect(glow.fade.value, 0);
@@ -82,13 +82,13 @@ void main() {
     // that stops its ticker costs one more millisecond.
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
-    expect(tester.binding.hasScheduledFrame, isFalse, reason: 'after the fade, frames come only from the 50 ms steps');
+    expect(tester.binding.hasScheduledFrame, isFalse, reason: 'after the fade, frames come only from the 100 ms steps');
 
     final before = glow.seconds.value;
-    await tester.pump(const Duration(milliseconds: 48));
+    await tester.pump(const Duration(milliseconds: 98));
     expect(glow.seconds.value, before);
     await tester.pump(const Duration(milliseconds: 1));
-    expect(glow.seconds.value, closeTo(before + .05, 1e-9));
+    expect(glow.seconds.value, closeTo(before + .1, 1e-9));
 
     _chat.emit(const ChatState(running: false));
     await tester.pump();

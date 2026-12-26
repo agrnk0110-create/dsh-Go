@@ -3,7 +3,7 @@
 // Two arcs chase the same way around the display: pink→orange (5.2 s) and
 // blue→violet (7 s), each with a soft bloom, over a faint static base ring.
 // Only the edge is painted; the layer never samples what is under it. The
-// light tier (the default) steps at 20 Hz instead of following vsync.
+// light tier (the default) steps at 10 Hz instead of following vsync.
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -50,14 +50,14 @@ class _AuroraLayer extends StatefulWidget {
 /// are all visible.
 ///
 /// The light tier is the default and its 界面动效 switch starts off, so
-/// [reduceMotion] there is not "no motion at all": the tier steps at 20 Hz.
+/// [reduceMotion] there is not "no motion at all": the tier steps at 10 Hz.
 /// Only the system's reduced-motion setting, or turning animations off in
 /// the full tier, leaves the still frame.
 class _AuroraLayerState extends State<_AuroraLayer> with TickerProviderStateMixin, WidgetsBindingObserver {
   static const Duration _fadeIn = Duration(milliseconds: 200);
   static const Duration _fadeOut = Duration(milliseconds: 250);
-  static const Duration _step = Duration(milliseconds: 50);
-  static const double _stepSeconds = 0.05;
+  static const Duration _step = Duration(milliseconds: 100);
+  static const double _stepSeconds = 0.1;
 
   final ValueNotifier<double> _seconds = ValueNotifier<double>(0);
   late final AnimationController _fade;

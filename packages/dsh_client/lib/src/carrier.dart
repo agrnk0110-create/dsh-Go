@@ -317,6 +317,11 @@ FutureOr<Object?> _decodeJsonBody(Uint8List bytes) {
 /// Large JSON (follow snapshots, HTTP results with images) must not block
 /// input while decoding; small texts stay synchronous.
 FutureOr<Object?> _decodeJsonText(String text) {
-  if (text.length < _largeJson) return tryDecodeJson(text);
+  if (text.length < _largeTextJson) return tryDecodeJson(text);
   return Isolate.run(() => tryDecodeJson(text), debugName: 'dsh-large-json');
 }
+
+/// Mux text frames (session snapshots, catch-up) above this size would hold
+/// the UI thread for milliseconds each; stream deltas are far smaller and
+/// stay synchronous rather than paying for an isolate per token.
+const _largeTextJson = 64 * 1024;
