@@ -113,7 +113,7 @@ void main() {
     ));
     addTearDown(controls.dispose);
     await _mount(tester, controls, width: 360);
-    final before = _geometry(tester);
+    final beforeStatus = tester.getRect(find.text('WWWWWWWWW')).width;
     final state = tester.state(find.byType(ChatHeader));
     await tester.runAsync(() async {
       final loader = FontLoader(family)..addFont(rootBundle.load('assets/fonts/JetBrainsMono-Regular.ttf'));
@@ -122,7 +122,13 @@ void main() {
     await tester.binding.handleSystemMessage({'type': 'fontsChange'});
     await pumpFrames(tester);
     expect(tester.state(find.byType(ChatHeader)), same(state));
-    expect(_geometry(tester), isNot(before), reason: 'the loaded font has different status-line metrics');
+    // The 23pt title fills the title box, so the loaded font shows on the
+    // subline rather than in the box widths.
+    expect(
+      tester.getRect(find.text('WWWWWWWWW')).width,
+      isNot(moreOrLessEquals(beforeStatus, epsilon: 0.01)),
+      reason: 'the loaded font has different status-line metrics',
+    );
     await _matchesFresh(tester, controls);
 
     await tester.pumpWidget(const SizedBox.shrink());

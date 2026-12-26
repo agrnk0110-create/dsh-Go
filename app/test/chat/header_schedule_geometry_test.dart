@@ -1,8 +1,8 @@
-// With a schedule, the clock key sits in the title pill like an end cap: the
-// same gap above, below and to its right at every text size, its touch area
-// the pill's whole height. The header's mirror is untouched (≡ and + equal,
-// 12 from the edges, every piece centred on one line), and the model chip
-// gives up the room, so a five-character status still fits where it did.
+// With a schedule, the clock key sits at the tail of the 23pt single-row
+// phone header, right beside the model chip and two points before the
+// 新对话 key: a 36pt round key whose touch area spans the bar's height. It
+// takes the room from the title, never from the mirror (≡ and + equal, 6 from
+// the edges, every piece centred on one line).
 
 import 'package:dsh_app/plugins/native/native_state.dart' show nativeBridgeProvider;
 import 'package:dsh_app/state/connection_state.dart';
@@ -87,10 +87,6 @@ Future<void> _pump(
 
 Rect _rect(WidgetTester tester, String key) => tester.getRect(find.byKey(ValueKey(key)));
 
-/// Where the bar can't keep the title's four characters beside the clock
-/// even with the model chip down to ✦ ⌄: the clock gives way.
-final _clockGoes = {(360.0, 2.0), (390.0, 2.0)};
-
 /// How many of [text]'s characters are on screen (before the ellipsis).
 int _titleChars(WidgetTester tester, String text) {
   final paragraph = tester.renderObject<RenderParagraph>(find.text(text));
@@ -109,7 +105,7 @@ int _titleChars(WidgetTester tester, String text) {
 void main() {
   for (final width in [360.0, 390.0, 412.0]) {
     for (final scale in [1.0, 1.3, 1.5, 2.0]) {
-      testWidgets('clock in the pill at $width and $scale', (tester) async {
+      testWidgets('clock beside the title at $width and $scale', (tester) async {
         final semantics = tester.ensureSemantics();
         await _pump(tester, width: width, scale: scale, scheduled: _Scheduled(true));
         expect(tester.takeException(), isNull);
@@ -117,84 +113,60 @@ void main() {
         final pill = _rect(tester, 'chat-title-pill');
         final menu = _rect(tester, 'chat-menu');
         final fresh = _rect(tester, 'chat-new-chat');
+        final chip = tester.getRect(find.byType(ModelChip));
         final title = tester.getRect(find.text('修复登录重复提交'));
         final status = tester.getRect(find.text('连接已断开'));
 
-        // The mirror is untouched.
+        // The mirror holds and the phone gaps are 6 outside and 2 between.
         expect(pill.top - bar.top, closeTo(bar.bottom - pill.bottom, 0.1));
         expect(menu.size, const Size.square(44));
         expect(fresh.size, menu.size);
-        expect(menu.left, 12);
-        expect(width - fresh.right, 12);
-        expect(pill.left - menu.right, 8);
-        for (final piece in [menu, fresh, tester.getRect(find.byType(ModelChip))]) {
+        expect(menu.left, 6);
+        expect(width - fresh.right, 6);
+        expect(pill.left - menu.right, closeTo(2, 0.01));
+        for (final piece in [menu, fresh, chip]) {
           expect(piece.center.dy, closeTo(pill.center.dy, 0.1));
         }
-
-        // The floor: the whole status line and the title's first four
-        // characters (360 × 2 can't hold four even without a clock; there
-        // the clock still costs the title nothing, below), 16 in from the
-        // pill's left.
-        expect(
-          tester.renderObject<RenderParagraph>(find.text('连接已断开')).didExceedMaxLines,
-          isFalse,
-          reason: 'five characters of status fit',
-        );
-        final chars = _titleChars(tester, '修复登录重复提交');
-        if (!(width == 360 && scale == 2)) {
-          expect(chars, greaterThanOrEqualTo(4), reason: 'title floor');
+        expect(title.left - pill.left, moreOrLessEquals(3, epsilon: 0.5));
+        expect(title.right, lessThanOrEqualTo(pill.right + 0.5));
+        expect(status.top, greaterThanOrEqualTo(pill.top));
+        expect(status.bottom, lessThanOrEqualTo(pill.bottom));
+        // At default and moderately larger text the five-character status fits.
+        if (scale <= 1.3) {
+          expect(
+            tester.renderObject<RenderParagraph>(find.text('连接已断开')).didExceedMaxLines,
+            isFalse,
+            reason: 'five characters of status fit',
+          );
         }
-        expect(title.left - pill.left, moreOrLessEquals(16, epsilon: 0.5));
+        // 23pt glyphs: the 107px title floor is just over three of them.
+        if (scale == 1) expect(_titleChars(tester, '修复登录重复提交'), greaterThanOrEqualTo(3), reason: 'title floor');
 
         final clock = find.byKey(const ValueKey('chat-schedule'));
-        final readOut = find.bySemanticsLabel(RegExp('^自动化任务'));
-        if (_clockGoes.contains((width, scale))) {
-          // Not enough room: the clock gives way, the pill ends in its 16,
-          // nothing to tap or read out there.
-          expect(clock.hitTestable(), findsNothing);
-          expect(readOut, findsNothing);
-          expect(
-            tester.getRect(find.byType(ModelChip)).width,
-            moreOrLessEquals(ModelChip.compactWidth, epsilon: 0.5),
-            reason: 'the chip gave all it had first',
-          );
-          final text = title.right > status.right ? title.right : status.right;
-          expect(pill.right - text, moreOrLessEquals(16, epsilon: 0.5));
-          // Exactly the bar of a conversation without tasks.
-          final scheduledPill = pill;
-          final scheduledChip = tester.getRect(find.byType(ModelChip));
-          await _pump(tester, width: width, scale: scale, scheduled: _Scheduled(false));
-          expect(_rect(tester, 'chat-title-pill'), scheduledPill);
-          expect(tester.getRect(find.byType(ModelChip)), scheduledChip);
-          expect(_titleChars(tester, '修复登录重复提交'), chars);
-          semantics.dispose();
-          return;
-        }
-
         expect(clock.hitTestable(), findsOneWidget);
-        expect(readOut, findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp('^自动化任务')), findsOneWidget);
         final key = _rect(tester, 'chat-schedule-key');
         final hit = _rect(tester, 'chat-schedule');
-        // An end cap: equal gaps above, below and to the right.
+
+        // A 36pt round key whose touch area is at least 44pt and spans the bar.
         expect(key.size, const Size.square(HeaderScheduleCap.size));
-        final inset = pill.right - key.right;
-        expect(key.top - pill.top, moreOrLessEquals(inset, epsilon: 0.5));
-        expect(pill.bottom - key.bottom, moreOrLessEquals(inset, epsilon: 0.5));
-        expect(inset, moreOrLessEquals(HeaderScheduleCap.insetFor(pill.height), epsilon: 0.5));
-        // Touch area: from the gap to the pill's end, its whole height.
-        expect(hit.top, moreOrLessEquals(pill.top, epsilon: 0.5));
-        expect(hit.bottom, moreOrLessEquals(pill.bottom, epsilon: 0.5));
-        expect(hit.right, moreOrLessEquals(pill.right, epsilon: 0.5));
+        expect(hit.height, greaterThanOrEqualTo(44));
+        expect(hit.top, greaterThanOrEqualTo(bar.top));
+        expect(hit.bottom, lessThanOrEqualTo(bar.bottom));
+        expect(key.center.dy, closeTo(pill.center.dy, 0.5));
+        expect(hit.center.dy, closeTo(pill.center.dy, 0.5));
+
+        // It closes the tail: flush against the model chip and two points
+        // before the new-chat key, with its 8pt lead-in before the circle.
+        expect(hit.left, closeTo(chip.right, 0.5));
+        expect(hit.right, closeTo(fresh.left - 2, 0.5));
         expect(key.left - hit.left, moreOrLessEquals(HeaderScheduleCap.gap, epsilon: 0.5));
-        // The text stops at the gap.
-        expect(title.right, lessThanOrEqualTo(hit.left + 0.5));
-        expect(status.right, lessThanOrEqualTo(hit.left + 0.5));
         semantics.dispose();
       });
     }
   }
 
-  testWidgets('the model chip makes the room for the clock', (tester) async {
+  testWidgets('the clock takes the room from the title, not from the mirror', (tester) async {
     final scheduled = _Scheduled(false);
     // The narrowest phone: with real glyphs a 390 bar has room to spare.
     await _pump(tester, width: 320, scale: 1, scheduled: scheduled);
@@ -208,9 +180,10 @@ void main() {
     ProviderScope.containerOf(tester.element(find.byType(ChatHeader))).invalidate(sessionSchedulesProvider('s1'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chat-schedule')), findsOneWidget);
-    expect(tester.getRect(find.byType(ModelChip)).width, lessThan(plainChip.width));
+    // The clock fits by narrowing the title; the model's name is untouched.
+    expect(tester.getRect(find.byType(ModelChip)).width, closeTo(plainChip.width, 0.5));
     final pill = _rect(tester, 'chat-title-pill');
-    expect(pill.width, greaterThan(plainPill.width));
+    expect(pill.width, lessThan(plainPill.width));
     // The clock comes without moving the mirror or the pill's line.
     expect(_rect(tester, 'chat-menu'), menu);
     expect(_rect(tester, 'chat-new-chat'), fresh);

@@ -123,14 +123,15 @@ void main() {
   });
   tearDown(() => client.close());
 
-  testWidgets('no tasks: no clock, the pill keeps 16 on both sides', (tester) async {
+  testWidgets('no tasks: no clock, the 23pt title keeps its box', (tester) async {
     await _pump(tester, client, _Schedules([]));
     expect(_key, findsNothing);
     final pill = tester.getRect(find.byKey(const ValueKey('chat-title-pill')));
     final title = tester.getRect(find.text('每天的构建检查'));
     final status = tester.getRect(find.text('本机'));
-    expect(title.left - pill.left, 16);
-    expect(pill.right - (title.right > status.right ? title.right : status.right), moreOrLessEquals(16, epsilon: 0.5));
+    expect(title.left - pill.left, moreOrLessEquals(3, epsilon: 0.5));
+    expect(title.right, lessThanOrEqualTo(pill.right + 0.5));
+    expect(status.left, greaterThanOrEqualTo(pill.left));
   });
 
   testWidgets('one task: the clock opens its page, not the conversation', (tester) async {

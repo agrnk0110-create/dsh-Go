@@ -64,8 +64,7 @@ import '../../state/settings_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../../state/usage_state.dart';
 import '../../state/voice_state.dart';
-import '../../state/workspaces_state.dart'
-    show selectedWorkspaceProvider, workspaceTitle, workspacesProvider;
+import '../../state/workspaces_state.dart' show selectedWorkspaceProvider, workspaceTitle, workspacesProvider;
 import '../../usage/usage_stats.dart';
 import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
@@ -248,12 +247,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     queryPluginMentions: ({required query, prefix, required scope}) {
       final bridge = ref.read(nativeBridgeProvider);
       if (bridge == null) return Future.value(DshGoMentionResult.empty);
-      return bridge.queryMentions(
-        query: query,
-        prefix: prefix,
-        scope: scope,
-        locale: ref.read(nativeLocaleProvider),
-      );
+      return bridge.queryMentions(query: query, prefix: prefix, scope: scope, locale: ref.read(nativeLocaleProvider));
     },
   );
 
@@ -562,7 +556,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   void _addPluginDrafts(List<DraftAttachment> drafts) {
     if (drafts.isEmpty) return;
     final allowFiles = canStageFiles(ref.read(activeConnectionProvider).value, ref.read(activeHostProvider));
-    final accepted = allowFiles ? drafts : [for (final d in drafts) if (d.isImage) d];
+    final accepted = allowFiles
+        ? drafts
+        : [
+            for (final d in drafts)
+              if (d.isImage) d,
+          ];
     final droppedNonImage = !allowFiles && accepted.length < drafts.length;
     _addDrafts(accepted, problem: droppedNonImage ? appL10n.stateShareImagesOnly : null);
   }
@@ -2346,6 +2345,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                   detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
                   workspace: workspaceName,
                   sessionId: sessionId,
+                  newChat: sessionId == null,
                   backend: 'dsh',
                   onOpenDrawer: widget.onOpenDrawer,
                   back: widget.back,
@@ -2370,6 +2370,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                           selection: sessionId == null ? pendingModel : chat?.model,
                           onSelected: _modelTarget(),
                           grouped: true,
+                          plain: narrow,
                         ),
                 ),
                 palette: ListenableBuilder(
@@ -2672,8 +2673,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                           onKeyEvent: _composerKey,
                           onContentInserted: connected ? _pasteContent : null,
                           onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
-                          hasDesktopClipboardAttachment:
-                              isDesktop && connected ? () => ref.read(desktopClipboardProvider).hasAttachment() : null,
+                          hasDesktopClipboardAttachment: isDesktop && connected
+                              ? () => ref.read(desktopClipboardProvider).hasAttachment()
+                              : null,
                           onStop: _stop,
                           hasAttachments: _drafts.isNotEmpty,
                           leading: TextFieldTapRegion(

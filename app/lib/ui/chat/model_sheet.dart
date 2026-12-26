@@ -161,13 +161,30 @@ class ComposerFootPill extends StatelessWidget {
 /// 位置不够时依次让出:先收起「· 高」(读屏照读),再截短模型名,最后只留
 /// ✦ 和 ⌄。给多宽由顶栏量了再定([ChatHeader]),胶囊自己不猜屏宽:它的
 /// 最小固有宽度是「完整模型名、不带深度」,最大固有宽度是「名字加深度」。
+const _plainChipGlass = GlassStyle(
+  fill: Colors.transparent,
+  fallbackFill: Colors.transparent,
+  hairline: Colors.transparent,
+  rim: Colors.transparent,
+);
+
 class ModelChip extends ConsumerWidget {
-  const ModelChip({super.key, required this.selection, required this.onSelected, this.grouped = false});
+  const ModelChip({
+    super.key,
+    required this.selection,
+    required this.onSelected,
+    this.grouped = false,
+    this.plain = false,
+  });
 
   /// 当前生效的选择;null 时显示目录默认值。
   final ModelSelection? selection;
   final ValueChanged<ModelSelection> onSelected;
   final bool grouped;
+
+  /// Phone header: words only, in the theme's accent. The header itself
+  /// already sits on the page, so a second glass pill would stack two layers.
+  final bool plain;
 
   // The chevron's glyph carries ~4 of its own air on the right: 12 + 0 on
   // the left reads the same as 8 + 4 on the right.
@@ -189,7 +206,11 @@ class ModelChip extends ConsumerWidget {
     final quick = AppMotion.of(context, AppMotion.quick);
     final scramble = AppMotion.textScramble(context);
     final em = MediaQuery.textScalerOf(context).scale(13);
-    final style = theme.textTheme.labelMedium?.copyWith(fontSize: 13);
+    final style = theme.textTheme.labelMedium?.copyWith(
+      fontSize: 13,
+      fontWeight: plain ? FontWeight.w600 : null,
+      color: plain ? theme.colorScheme.primary : null,
+    );
     void open() => showModelSheet(context, current: effective, onSelected: onSelected);
     final chipLabel = scramble
         ? _ChipLabel(
@@ -259,7 +280,7 @@ class ModelChip extends ConsumerWidget {
     return GlassSurface(
       tier: GlassTier.chrome,
       // Built by the screen, not by the header, so it asks for the header's glass itself.
-      style: DshThemeStyle.of(context).headerGlass(theme.colorScheme),
+      style: plain ? _plainChipGlass : DshThemeStyle.of(context).headerGlass(theme.colorScheme),
       stadium: true,
       grouped: grouped,
       onTap: open,
@@ -274,7 +295,9 @@ class ModelChip extends ConsumerWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(_padStart, 0, _padEnd, 0),
+            padding: plain
+                ? const EdgeInsets.fromLTRB(8, 0, 2, 0)
+                : const EdgeInsets.fromLTRB(_padStart, 0, _padEnd, 0),
             child: SmoothSize(
               duration: AppMotion.of(context, AppMotion.standard),
               curve: AppMotion.std,
@@ -283,7 +306,11 @@ class ModelChip extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Flexible(child: chipLabel),
-                  Icon(AppIcons.expand, size: _chevron, color: theme.colorScheme.onSurfaceVariant),
+                  Icon(
+                    AppIcons.expand,
+                    size: _chevron,
+                    color: plain ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+                  ),
                 ],
               ),
             ),
