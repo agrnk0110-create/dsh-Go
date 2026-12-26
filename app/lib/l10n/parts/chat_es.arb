@@ -450,5 +450,7 @@
   "chatRetrying": "Reintentando…",
   "chatContinuing": "Continuando…",
   "chatHtmlPage": "Página web",
-  "chatHtmlFixMessage": "La página «{title}» tuvo errores:\n{errors}\nCorrígelos y devuelve el HTML completo de nuevo."
+  "chatHtmlFixMessage": "La página «{title}» tuvo errores:\n{errors}\nCorrígelos y devuelve el HTML completo de nuevo.",
+  "chatLinkCardTitle": "Enlaces · {count}",
+  "chatLinkCardShowAll": "Mostrar todo"
 }

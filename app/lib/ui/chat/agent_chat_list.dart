@@ -16,6 +16,7 @@ import 'agent/agent_cards.dart';
 import 'agent/agent_images.dart';
 import 'chat_list.dart' show ChatRowList, StatusBarTop, replyStampOf;
 import 'chat_rows.dart';
+import 'dsh_ui/dsh_ui.dart';
 import 'widgets/approval_card.dart';
 import 'widgets/assistant_message.dart';
 import 'widgets/attachments.dart' show HeldPicture, SentAttachments;
@@ -341,7 +342,9 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
             : widget.onSecondLook,
         footnote: footnote == null ? null : TurnFootnote(trace: footnote, onTap: widget.onOpenTurn),
         onTap: stamp == null ? null : () => _toggleStamp(item.key),
-        stamp: stamp == null ? null : MessageStampLine(id: item.key, open: _stamp, label: stamp),
+        stamp: stamp == null
+            ? null
+            : MessageStampLine(id: item.key, open: _stamp, label: stamp, copyText: () => dshUiPlainText(item.text)),
       ),
     );
   }
@@ -363,7 +366,13 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
         attachments: _sentAttachments('u${item.seq}', files),
         onQuote: widget.readOnly ? null : widget.onQuote,
         onTap: () => _toggleStamp(key),
-        stamp: MessageStampLine(id: key, open: _stamp, label: () => formatWhen(item.time), end: true),
+        stamp: MessageStampLine(
+          id: key,
+          open: _stamp,
+          label: () => formatWhen(item.time),
+          end: true,
+          copyText: () => UserBubble.shownText(text),
+        ),
       ),
     );
   }

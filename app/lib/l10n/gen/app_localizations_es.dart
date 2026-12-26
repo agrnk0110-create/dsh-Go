@@ -8198,6 +8198,14 @@ class L10nEs extends L10n {
   }
 
   @override
+  String chatLinkCardTitle(int count) {
+    return 'Enlaces · $count';
+  }
+
+  @override
+  String get chatLinkCardShowAll => 'Mostrar todo';
+
+  @override
   String get commonCancel => 'Cancelar';
 
   @override

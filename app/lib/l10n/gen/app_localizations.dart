@@ -14083,6 +14083,18 @@ abstract class L10n {
   /// **'网页「{title}」运行出错：\n{errors}\n请修复后重新给出完整的 HTML。'**
   String chatHtmlFixMessage(String title, String errors);
 
+  /// No description provided for @chatLinkCardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'链接 · {count}'**
+  String chatLinkCardTitle(int count);
+
+  /// No description provided for @chatLinkCardShowAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开全部'**
+  String get chatLinkCardShowAll;
+
   /// No description provided for @commonCancel.
   ///
   /// In zh, this message translates to:

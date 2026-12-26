@@ -630,5 +630,7 @@
         "type": "String"
       }
     }
-  }
+  },
+  "chatLinkCardTitle": "Links · {count}",
+  "chatLinkCardShowAll": "Show all"
 }

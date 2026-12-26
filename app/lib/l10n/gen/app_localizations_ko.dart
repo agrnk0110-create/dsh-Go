@@ -7732,6 +7732,14 @@ class L10nKo extends L10n {
   }
 
   @override
+  String chatLinkCardTitle(int count) {
+    return '링크 · $count';
+  }
+
+  @override
+  String get chatLinkCardShowAll => '모두 보기';
+
+  @override
   String get commonCancel => '취소';
 
   @override

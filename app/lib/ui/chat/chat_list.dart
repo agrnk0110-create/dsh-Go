@@ -1409,7 +1409,9 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
           : () => _secondLook(chat),
       footnote: footnote == null ? null : _footnote(footnote),
       onTap: stamp == null ? null : () => _toggleStamp(item.key),
-      stamp: stamp == null ? null : MessageStampLine(id: item.key, open: _stamp, label: stamp),
+      stamp: stamp == null
+          ? null
+          : MessageStampLine(id: item.key, open: _stamp, label: stamp, copyText: () => dshUiPlainText(item.text)),
     );
     // Always in a scope, so a reply that grows a visual block keeps its
     // State; only replies that carry one pay for working out whether it can
@@ -1727,16 +1729,23 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
             : SentAttachments.echoed(sessionId: widget.sessionId, images: item.images, files: const []),
       );
     }
+    final bubbleText = withoutAppNotes(item.text);
     final bubble = UserBubble(
       item: item,
-      text: withoutAppNotes(item.text),
+      text: bubbleText,
       attachments: item.images.isEmpty && item.files.isEmpty
           ? null
           : SentAttachments.echoed(sessionId: widget.sessionId, images: item.images, files: item.files),
       onEdit: widget.onEditPrompt == null ? null : () => _editPrompt(item),
       onQuote: widget.onQuote == null ? null : _quote,
       onTap: () => _toggleStamp(key),
-      stamp: MessageStampLine(id: key, open: _stamp, label: () => formatWhen(item.time), end: true),
+      stamp: MessageStampLine(
+        id: key,
+        open: _stamp,
+        label: () => formatWhen(item.time),
+        end: true,
+        copyText: () => UserBubble.shownText(bubbleText),
+      ),
     );
     if (!_hasVersions) return bubble;
     return Column(

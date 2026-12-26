@@ -8551,6 +8551,14 @@ class L10nRu extends L10n {
   }
 
   @override
+  String chatLinkCardTitle(int count) {
+    return 'Ссылки · $count';
+  }
+
+  @override
+  String get chatLinkCardShowAll => 'Показать все';
+
+  @override
   String get commonCancel => 'Отмена';
 
   @override

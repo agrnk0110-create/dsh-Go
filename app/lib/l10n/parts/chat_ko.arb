@@ -450,5 +450,7 @@
   "chatRetrying": "다시 시도 중…",
   "chatContinuing": "계속 진행 중…",
   "chatHtmlPage": "웹페이지",
-  "chatHtmlFixMessage": "웹페이지 '{title}' 실행 중 오류가 발생했어요:\n{errors}\n오류를 수정한 뒤 전체 HTML을 다시 보내 주세요."
+  "chatHtmlFixMessage": "웹페이지 '{title}' 실행 중 오류가 발생했어요:\n{errors}\n오류를 수정한 뒤 전체 HTML을 다시 보내 주세요.",
+  "chatLinkCardTitle": "링크 · {count}",
+  "chatLinkCardShowAll": "모두 보기"
 }

@@ -7714,6 +7714,14 @@ class L10nJa extends L10n {
   }
 
   @override
+  String chatLinkCardTitle(int count) {
+    return 'リンク · $count';
+  }
+
+  @override
+  String get chatLinkCardShowAll => 'すべて表示';
+
+  @override
   String get commonCancel => 'キャンセル';
 
   @override

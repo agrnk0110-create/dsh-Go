@@ -2330,6 +2330,8 @@
   "chatContinuing": "Continuing…",
   "chatHtmlPage": "Web page",
   "chatHtmlFixMessage": "The page “{title}” hit errors:\n{errors}\nPlease fix them and give the complete HTML again.",
+  "chatLinkCardTitle": "Links · {count}",
+  "chatLinkCardShowAll": "Show all",
   "commonCancel": "Cancel",
   "commonRetry": "Retry",
   "commonClose": "Close",

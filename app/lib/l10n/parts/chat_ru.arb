@@ -450,5 +450,7 @@
   "chatRetrying": "Повтор…",
   "chatContinuing": "Продолжение…",
   "chatHtmlPage": "Веб-страница",
-  "chatHtmlFixMessage": "На странице «{title}» возникли ошибки:\n{errors}\nИсправьте их и снова выдайте полный HTML."
+  "chatHtmlFixMessage": "На странице «{title}» возникли ошибки:\n{errors}\nИсправьте их и снова выдайте полный HTML.",
+  "chatLinkCardTitle": "Ссылки · {count}",
+  "chatLinkCardShowAll": "Показать все"
 }

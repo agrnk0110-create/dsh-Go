@@ -7703,6 +7703,14 @@ class L10nZh extends L10n {
   }
 
   @override
+  String chatLinkCardTitle(int count) {
+    return '链接 · $count';
+  }
+
+  @override
+  String get chatLinkCardShowAll => '展开全部';
+
+  @override
   String get commonCancel => '取消';
 
   @override

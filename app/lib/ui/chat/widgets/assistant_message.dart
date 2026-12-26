@@ -24,6 +24,7 @@ import '../../plugins/native/message_plugin_menu.dart';
 import '../../share/share_entry.dart' show shareReply;
 import '../render/markdown_body.dart';
 import 'message_actions.dart';
+import 'message_link_card.dart';
 import 'message_selection.dart';
 import 'stream_row.dart';
 import 'theme_role_tag.dart';
@@ -235,6 +236,11 @@ class _AssistantMessageState extends State<AssistantMessage> {
 
     final textAfterThinking = _textAfterThinking && reasoning.isNotEmpty;
     final actions = widget.showActions && !streaming && text.isNotEmpty;
+    // While words are still arriving the text is shown as it comes. Once the
+    // reply settles, its bare URLs move into one card under the prose; the
+    // raw [text] above stays what copy, quote and the menu work on.
+    final linkScan = streaming || text.isEmpty ? null : scanMessageLinks(text);
+    final bodyText = linkScan?.text ?? text;
     final reply = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -247,20 +253,34 @@ class _AssistantMessageState extends State<AssistantMessage> {
         if (text.isNotEmpty)
           _wrapAssistantBody(
             context,
-            MessageSelection(
-              text: text,
-              onQuote: widget.onQuote,
-              onMore: () => _menu(text),
-              onTap: widget.onTap,
-              live: streaming,
-              extraActions: (selected, clearSelection) => nativeSelectionToolbarItems(
-                context,
-                resolveMessageId: (ref, sessionId) =>
-                    ref.read(chatProvider(sessionId).notifier).replyMessageId(widget.item),
-                selected: selected,
-                clearSelection: clearSelection,
-              ),
-              child: textAfterThinking ? _FirstTextIn(child: _markdown(text, streaming)) : _markdown(text, streaming),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                MessageSelection(
+                  text: text,
+                  onQuote: widget.onQuote,
+                  onMore: () => _menu(text),
+                  onTap: widget.onTap,
+                  live: streaming,
+                  extraActions: (selected, clearSelection) => nativeSelectionToolbarItems(
+                    context,
+                    resolveMessageId: (ref, sessionId) =>
+                        ref.read(chatProvider(sessionId).notifier).replyMessageId(widget.item),
+                    selected: selected,
+                    clearSelection: clearSelection,
+                  ),
+                  child: bodyText.trim().isEmpty
+                      ? const SizedBox.shrink()
+                      : (textAfterThinking
+                            ? _FirstTextIn(child: _markdown(bodyText, streaming))
+                            : _markdown(bodyText, streaming)),
+                ),
+                if (linkScan != null && linkScan.links.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  MessageLinkCard(links: linkScan.links),
+                ],
+              ],
             ),
           ),
         if (item.interrupted) const _InterruptedMark(),

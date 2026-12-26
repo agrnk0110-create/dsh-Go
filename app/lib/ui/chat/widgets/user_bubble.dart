@@ -16,6 +16,7 @@ import '../media/media_format.dart' show mediaParamsLine;
 import '../mention/mention_chip.dart';
 import '../secret_mask.dart';
 import 'message_actions.dart';
+import 'message_link_card.dart';
 import 'message_selection.dart';
 import 'quote_chip.dart';
 import 'theme_role_tag.dart';
@@ -78,8 +79,11 @@ class UserBubble extends StatelessWidget {
   /// The line under the bubble that a tap opens (when it was sent).
   final Widget? stamp;
 
-  /// What the bubble shows: a generation request without its header.
-  String get _shown => GenerateHeader.parse(text)?.description ?? text;
+  /// What the bubble shows: a generation request without its header. Also
+  /// what the stamp's copy key takes, so the two cannot drift apart.
+  static String shownText(String text) => GenerateHeader.parse(text)?.description ?? text;
+
+  String get _shown => shownText(text);
 
   Future<void> _menu(BuildContext context) async {
     final onEdit = this.onEdit;
@@ -138,8 +142,22 @@ class UserBubble extends StatelessWidget {
     final (:quote, :body) = splitQuote(shown);
     final interactive = pendingLabel == null;
     // Long-press selects in place. `@` references draw as chips; text with a
-    // credential stays a plain SecretText.
-    Widget content = ReferenceText(quote == null ? shown : body, style: style, interactive: interactive);
+    // credential stays a plain SecretText. A user message is plain text, so
+    // bare http(s) URLs are lifted out of its body into one link card.
+    final linkScan = scanMessageLinks(body, markdown: false);
+    Widget content = linkScan.text.isEmpty
+        ? const SizedBox.shrink()
+        : ReferenceText(linkScan.text, style: style, interactive: interactive);
+    if (linkScan.links.isNotEmpty) {
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (linkScan.text.isNotEmpty) ...[content, const SizedBox(height: 8)],
+          MessageLinkCard(links: linkScan.links),
+        ],
+      );
+    }
     if (quote != null) {
       content = Column(
         mainAxisSize: MainAxisSize.min,

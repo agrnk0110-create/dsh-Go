@@ -1109,5 +1109,14 @@
         "type": "String"
       }
     }
-  }
+  },
+  "chatLinkCardTitle": "链接 · {count}",
+  "@chatLinkCardTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatLinkCardShowAll": "展开全部"
 }
