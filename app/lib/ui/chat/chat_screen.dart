@@ -923,8 +923,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       // A generation request, counted on top of its turn.
       if (ok && generate != null && mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.gen);
     }
-    // The send sound once it has really gone: not for a slash command, an @ pick, or a failed send.
-    if (ok) Feel.cue(Cue.send);
     if (!ok && _sameHost(client)) _giveBack(sessionId, typed, drafts, quote: quote);
   }
 
@@ -2632,8 +2630,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                           fullscreen: _fullscreenDraft,
                           onFullscreenChanged: _setDraftEditor,
                           hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
-                          // The send sound plays from _send, once the message has gone.
-                          sendSound: false,
                           controller: _input,
                           groupId: _composerGroup,
                           // The page's context: Scaffold drops the keyboard inset below.

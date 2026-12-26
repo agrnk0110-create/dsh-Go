@@ -1,4 +1,5 @@
 import 'package:dsh_app/ui/chat/composer.dart';
+import 'package:dsh_app/feel/feel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,26 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).textInputAction, TextInputAction.newline);
     await tester.testTextInput.receiveAction(TextInputAction.newline);
     expect(sends, 1);
+  });
+
+  testWidgets('sending is felt, not heard: the send key gives a haptic and no sound cue', (tester) async {
+    const channel = MethodChannel('dsh/feel');
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'haptic' || call.method == 'play') calls.add('${call.method}:${call.arguments}');
+      return null;
+    });
+    Feel.debugReset(native: true, fineMotor: true);
+    addTearDown(() {
+      Feel.debugReset();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+    });
+    var sends = 0;
+    await pump(tester, text: '草稿', enterSends: true, send: () => sends++);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(sends, 1);
+    expect(calls, ['haptic:send'], reason: 'the send key answers with the motor only');
   });
 
   testWidgets('holding Enter does not send repeatedly or insert repeat newlines', (tester) async {

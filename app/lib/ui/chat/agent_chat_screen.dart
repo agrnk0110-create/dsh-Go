@@ -488,7 +488,6 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     }
     _input.clear();
     if (question != null) {
-      Feel.cue(Cue.send);
       await _controller.answer(question, [QuestionAnswer(question.questions.single.id, custom: sendText)]);
       return;
     }
@@ -508,9 +507,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     } finally {
       _openingNew = false;
     }
-    if (ok) {
-      Feel.cue(Cue.send);
-    } else if (mounted) {
+    if (!ok && mounted) {
       _giveBack(typed, drafts, quote);
     }
   }
@@ -1321,8 +1318,6 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                     focusNode: _focus,
                     groupId: _composerGroup,
                     hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
-                    // The send sound plays from _send, once the message has gone.
-                    sendSound: false,
                     connected: connected,
                     running: view.running,
                     stopping: view.stopping,
