@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../desktop/platform.dart';
 import '../../desktop/ui/desktop_frame.dart';
+import '../../feel/feel.dart';
 import '../../links/app_links.dart';
 import '../../pets/overlay_channel.dart' show petOverlayChannelProvider;
 import '../../pets/pet_overlay_bridge.dart';
@@ -68,8 +69,10 @@ import 'system_entry_host.dart';
 ///
 /// The drawer is driven by one [AnimationController] that a swipe moves
 /// continuously (right to open, left to push back, same finger), so the drawer
-/// follows the hand instead of playing a canned animation. Only the overlay
-/// rebuilds per frame; the chat underneath never does.
+/// follows the hand instead of playing a canned animation. Letting go hands it
+/// to a spring that tips just past the edge and settles; the page underneath
+/// drifts with it. Only the overlay and that translate rebuild per frame; the
+/// chat's own content never does.
 ///
 /// From 840dp wide ([AdaptiveLayout]) the list stays on screen as a rail or a
 /// sidebar and 对话详情 is a column beside the chat; ≡ then folds and unfolds
@@ -95,13 +98,38 @@ class HomeShell extends ConsumerStatefulWidget {
 }
 
 class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateMixin {
+  /// 松手后的弹簧会越过 0 / 1 一点点；给它们留出落地的余地。
+  /// 拖过头另由 [_pullLimit] 的橡皮筋管住。
+  static const _travelOverflow = 0.25;
+
+  /// 拉到尽头后还能再拉出来的像素（橡皮筋越拉越沉，不会到这么多）。
+  static const _pullLimit = 18.0;
+
   late final AnimationController _drawer = AnimationController(
     vsync: this,
+    lowerBound: -_travelOverflow,
+    upperBound: 1 + _travelOverflow,
     duration: AppMotion.emphasized,
     value: widget.initiallyOpen ? 1 : 0,
   );
 
-  late final AnimationController _quickPanel = AnimationController(vsync: this, duration: AppMotion.emphasized);
+  late final AnimationController _quickPanel = AnimationController(
+    vsync: this,
+    lowerBound: -_travelOverflow,
+    upperBound: 1 + _travelOverflow,
+    duration: AppMotion.emphasized,
+  );
+
+  /// 正被手指拖着的抽屉，和手指没经阻尼的原始行程（可小于 0 / 大于 1）。
+  AnimationController? _dragged;
+  double _rawTravel = 0;
+
+  /// 过没过 0.5 的落位线（过半松手就全开），以及四分之一档的上一个 notch。
+  bool _armed = false;
+  int _notch = 0;
+
+  /// 0 = 还没到 1/4，1/2/3 = 刚过 1/4、1/2、3/4（封顶在 3，到边「满格」不再多响一下）。
+  static int _notchAt(double raw) => ((raw.clamp(0.0, 1.0) * 4).ceil() - 1).clamp(0, 3);
 
   /// Mirrors "drawer at all open" so only PopScope / ExcludeSemantics update on
   /// the 0 ↔ >0 edge without rebuilding ChatScreen, WallpaperBackdrop or drawers.
@@ -111,6 +139,15 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
   final _quickPanelOpen = ValueNotifier<bool>(false);
 
   late final _openSignals = Listenable.merge([_drawerOpen, _quickPanelOpen]);
+
+  /// 抽屉落位后的触感：开到 1 是落下来的一下，回到 0 是收起的一下。
+  void _landed(double target) {
+    if (target >= 0.5) {
+      Feel.tap();
+    } else {
+      Feel.tick();
+    }
+  }
 
   /// The pulled-over drawer's identity bar height: its notices stand above it.
   final _identityBar = ValueNotifier<double>(0);
@@ -158,12 +195,31 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
 
   void _slideOpen(AnimationController side) {
     FocusManager.instance.primaryFocus?.unfocus();
-    side.animateTo(1, curve: AppMotion.glide, duration: AppMotion.of(context, AppMotion.emphasized));
+    _settleSide(side, 1);
   }
 
   void _slideClosed(AnimationController side) {
     FocusManager.instance.primaryFocus?.unfocus();
-    side.animateBack(0, curve: AppMotion.glide, duration: AppMotion.of(context, AppMotion.standard));
+    _settleSide(side, 0);
+  }
+
+  /// 把抽屉交给带一点回弹的弹簧，从当前行程（哪怕已经被拖过头）落向 [target]。
+  ///
+  /// [velocity] 是归一化到整段行程的速度（1/s）。落位那一帧才给触感，半路被
+  /// 手接住就不算落地。
+  void _settleSide(AnimationController side, double target, [double velocity = 0]) {
+    if (AppMotion.reduced(context)) {
+      side.value = target;
+      _landed(target);
+      return;
+    }
+    final spring = AppMotion.settle(AppMotion.drawerSpring, side.value, target, velocity);
+    final ride = target == 1 ? side.animateWith(spring) : side.animateBackWith(spring);
+    unawaited(
+      ride.then((_) {
+        if (mounted) _landed(target);
+      }),
+    );
   }
 
   void _openDrawer() => _slideOpen(_drawer);
@@ -209,37 +265,51 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
   void _onDragStart(AnimationController side) {
     side.stop();
     FocusManager.instance.primaryFocus?.unfocus();
+    _dragged = side;
+    _rawTravel = side.value.clamp(0.0, 1.0);
+    _armed = _rawTravel >= 0.5;
+    _notch = _notchAt(_rawTravel);
+    Feel.press();
   }
 
   /// [opening]: pixels towards fully open.
+  ///
+  /// The main travel is 1:1 with the finger. Past either end the same finger
+  /// pulls a rubber band: the drawer keeps giving a little, less and less, so
+  /// the end reads as weight instead of a hard clamp.
   void _onDragDelta(AnimationController side, double width, double opening) {
-    if (width <= 0) return;
-    side.value = (side.value + opening / width).clamp(0.0, 1.0);
+    if (width <= 0 || !identical(_dragged, side)) return;
+    _rawTravel += opening / width;
+    final raw = _rawTravel;
+    if (raw > 1) {
+      side.value = 1 + AppMotion.rubberBand((raw - 1) * width, limit: _pullLimit) / width;
+    } else if (raw < 0) {
+      side.value = -AppMotion.rubberBand(-raw * width, limit: _pullLimit) / width;
+    } else {
+      side.value = raw;
+    }
+
+    // 过半那道线是松手会不会落位的分界：过去一下实响，退回来一下轻响。
+    // 其余每过一个四分之一档给一粒很轻的 notch（线性马达上才有）。
+    final armed = raw >= 0.5;
+    final notch = _notchAt(raw);
+    if (armed != _armed) {
+      _armed = armed;
+      armed ? Feel.threshold() : Feel.tick();
+    } else if (notch != _notch) {
+      Feel.detent();
+    }
+    _notch = notch;
   }
 
   /// [velocity]: pixels a second towards fully open.
   void _onDragEnd(AnimationController side, double width, double velocity) {
-    if (velocity.abs() >= kMinFlingVelocity && width > 0) {
-      final target = velocity > 0 ? 1.0 : 0.0;
-      if (AppMotion.reduced(context)) {
-        side.value = target;
-        return;
-      }
-      // Not `fling`, which refuses a spring with any bounce. The controller's
-      // bounds clip it: the bounce shapes the arrival, nothing goes past the edge.
-      final spring = AppMotion.settle(AppMotion.flingSpring, side.value, target, velocity / width, landing: false);
-      if (velocity > 0) {
-        side.animateWith(spring);
-      } else {
-        side.animateBackWith(spring);
-      }
-      return;
-    }
-    if (side.value >= 0.5) {
-      _slideOpen(side);
-    } else {
-      _slideClosed(side);
-    }
+    if (!identical(_dragged, side)) return;
+    _dragged = null;
+    final target = width > 0 && velocity.abs() >= kMinFlingVelocity
+        ? (velocity > 0 ? 1.0 : 0.0)
+        : (side.value >= 0.5 ? 1.0 : 0.0);
+    _settleSide(side, target, width > 0 ? velocity / width : 0);
   }
 
   void _openDestination(DrawerDestination destination) {
@@ -586,7 +656,7 @@ class _DrawerNoticeTheme extends StatelessWidget {
       animation: Listenable.merge([drawer, identityBar]),
       child: child,
       builder: (context, child) {
-        final progress = drawer.value;
+        final progress = drawer.value.clamp(0.0, 1.0);
         var data = base;
         if (closed != null && progress > 0 && identityBar.value > 0) {
           // A floating SnackBar's margin lies inside the side insets (its
@@ -609,8 +679,9 @@ class _DrawerNoticeTheme extends StatelessWidget {
 /// panel keeps its state when closed, while Visibility suppresses painting,
 /// semantics and tickers until the first drag frame reveals it. [QuickPanel]
 /// comes the same way, [fromRight].
-/// The fluid tier: as a side panel slides over, the page below drifts a little the
-/// same way. Only a translation: scaling would make its glass re-sample at a new size.
+/// As a side panel slides over, the page below drifts a little the same way.
+/// 灵动档 additionally lets it sink a touch; scaling elsewhere would make its
+/// glass re-sample at a new size.
 class _SideParallax extends StatelessWidget {
   const _SideParallax({
     required this.drawer,
@@ -631,16 +702,27 @@ class _SideParallax extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduced = AppMotion.reduced(context);
     final fluid = AppMotion.fluid(context);
     return AnimatedBuilder(
-      animation: fluid ? Listenable.merge([drawer, quickPanel]) : _still,
+      animation: reduced ? _still : Listenable.merge([drawer, quickPanel]),
       child: child,
-      builder: (context, child) => Transform.translate(
-        offset: fluid
-            ? Offset(_share * (drawer.value * drawerWidth - quickPanel.value * quickPanelWidth), 0)
-            : Offset.zero,
-        child: child,
-      ),
+      builder: (context, child) {
+        if (reduced) return child!;
+        final open = drawer.value.clamp(0.0, 1.0);
+        final quick = quickPanel.value.clamp(0.0, 1.0);
+        // The page under a pulled-out panel drifts the same way, like the
+        // weight of the panel tugging it. Always on: this is the gesture's
+        // sense of depth, not an optional flourish. 灵动档 additionally
+        // lets it sink a touch; scaling else would re-sample its glass at a
+        // new size on every frame.
+        final depth = math.max(open, quick);
+        final shifted = Transform.translate(
+          offset: Offset(_share * (open * drawerWidth - quick * quickPanelWidth), 0),
+          child: child,
+        );
+        return fluid ? Transform.scale(scale: 1 - 0.03 * depth, alignment: Alignment.center, child: shifted) : shifted;
+      },
     );
   }
 }
@@ -668,15 +750,16 @@ class _DrawerOverlay extends StatelessWidget {
       child: RepaintBoundary(child: drawer),
       builder: (context, drawer) {
         final progress = animation.value;
+        final shown = progress.clamp(0.0, 1.0);
         return Stack(
           fit: StackFit.expand,
           children: [
             Positioned.fill(
               child: IgnorePointer(
-                ignoring: progress == 0,
+                ignoring: shown == 0,
                 child: GestureDetector(
                   onTap: onClose,
-                  child: ColoredBox(color: scrim.withValues(alpha: scrim.a * progress)),
+                  child: ColoredBox(color: scrim.withValues(alpha: scrim.a * shown)),
                 ),
               ),
             ),

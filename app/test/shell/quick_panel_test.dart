@@ -11,6 +11,7 @@ import 'dart:ui' show GestureSettings;
 import 'package:dsh_app/state/adaptive_layout_state.dart';
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/quick_panel_state.dart';
+import 'package:dsh_app/feel/feel.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/render/code_block.dart';
 import 'package:dsh_app/ui/engine/engine_screen.dart';
@@ -25,6 +26,7 @@ import 'package:dsh_app/ui/shell/quick_panel.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/ui/web/local_web_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -171,18 +173,105 @@ void main() {
       expect(_panel, findsOneWidget);
     });
 
-    testWidgets('a fling settles it on the edge and never past', (tester) async {
+    testWidgets('a fling lands a few pixels over the edge on its weight, then rests exactly there', (tester) async {
       await _pump(tester);
       await tester.fling(find.byType(HomeShell), const Offset(-80, 0), 3000);
       await tester.pump();
+      var furthest = _panelIn(tester);
       for (var i = 0; i < 60; i++) {
         await tester.pump(const Duration(milliseconds: 16));
-        expect(_panelIn(tester), lessThanOrEqualTo(_panelWidth));
+        if (_panelIn(tester) > furthest) furthest = _panelIn(tester);
       }
+      expect(
+        furthest,
+        greaterThan(_panelWidth + 3),
+        reason: 'the landing springs over the edge a little: that is the weight',
+      );
+      expect(furthest, lessThan(_panelWidth + 18), reason: 'a bump on landing, not a leap past the screen');
       expect(_panelIn(tester), _panelWidth);
       await tester.fling(find.byType(HomeShell), const Offset(80, 0), 3000);
       await pumpFrames(tester, 8);
       expect(_panel, findsNothing);
+    });
+
+    testWidgets('pulling past open stretches a rubber band and letting go springs it back', (tester) async {
+      await _pump(tester);
+      await _swipeOpen(tester);
+      expect(_panelIn(tester), _panelWidth);
+
+      final finger = await tester.startGesture(const Offset(300, 420));
+      await _move(tester, finger, const Offset(-100, 0), steps: 10);
+      final stretched = _panelIn(tester);
+      expect(stretched, greaterThan(_panelWidth + 6), reason: 'it keeps giving past the edge');
+      expect(stretched, lessThan(_panelWidth + 25), reason: 'the band tightens: it never runs away');
+      await tester.pump(const Duration(milliseconds: 400));
+      await finger.up();
+      await pumpFrames(tester, 8);
+      expect(_panelIn(tester), _panelWidth, reason: 'letting go springs it back onto the edge');
+    });
+
+    testWidgets('a pull has weight in the hand: picked up, quarter steps, a firm half line, then a landing', (
+      tester,
+    ) async {
+      await _pump(tester);
+      const channel = MethodChannel('dsh/feel');
+      final heard = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'haptic') heard.add('${call.arguments}');
+        return null;
+      });
+      Feel.debugReset(native: true, fineMotor: true);
+      addTearDown(() {
+        Feel.debugReset();
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      });
+
+      final finger = await tester.startGesture(_chatMiddle);
+      for (var i = 0; i < 50; i++) {
+        await finger.moveBy(const Offset(-8, 0));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(heard, [
+        'press',
+        'detent',
+        'threshold',
+        'detent',
+      ], reason: 'picked up, each quarter a light notch, firm at the half line where letting go would open');
+      await tester.pump(const Duration(milliseconds: 400));
+      await finger.up();
+      await pumpFrames(tester, 8);
+      expect(heard, [
+        'press',
+        'detent',
+        'threshold',
+        'detent',
+        'tap',
+      ], reason: 'the spring settles, then one tap on landing');
+      expect(_panelIn(tester), _panelWidth);
+
+      heard.clear();
+      final back = await tester.startGesture(const Offset(300, 420));
+      for (var i = 0; i < 50; i++) {
+        await back.moveBy(const Offset(8, 0));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(heard, [
+        'press',
+        'detent',
+        'tick',
+        'detent',
+      ], reason: 'coming back: picked up, quarters, light tick going back over the line');
+      await tester.pump(const Duration(milliseconds: 400));
+      await back.up();
+      await pumpFrames(tester, 8);
+      expect(_panel, findsNothing);
+      expect(heard, [
+        'press',
+        'detent',
+        'tick',
+        'detent',
+        'tick',
+      ], reason: 'it lands shut with a lighter touch than opening');
     });
 
     testWidgets('open: right pushes it back, left keeps it, and the drawer stays out of it', (tester) async {

@@ -75,6 +75,13 @@ abstract final class AppMotion {
     bounce: 0.15,
   );
 
+  /// 抽屉落位（松手、改目标、按钮开关）：比甩出去的 [flingSpring] 再软一点，
+  /// 到边后轻轻越过约 3% 再坐实，像有重量。只喂给位移，不喂透明度。
+  static final drawerSpring = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 460),
+    bounce: 0.26,
+  );
+
   // ── 灵动档([fluid])才用的弹簧:都带一点回弹,只喂给位移和缩放,不喂透明度 ──
 
   /// 松手回弹:按压回到 1 时越过一点点。
