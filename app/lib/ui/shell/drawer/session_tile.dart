@@ -92,9 +92,11 @@ class SessionTile extends StatelessWidget {
     final highlighted = selecting ? selected : current;
     final focus = !selecting && tier == ScrubTier.focus;
     final near = !selecting && tier == ScrubTier.near;
-    final focusFill = scheme.primary.withValues(alpha: scheme.brightness == Brightness.dark ? 0.28 : 0.14);
-    final focusSide = BorderSide(color: scheme.primary.withValues(alpha: 0.52), width: 1.5);
-    final filled = selecting ? selected : current || focus;
+    // The focus is a white card on the light drawer; dark mode lifts it with a
+    // surface tone instead of a literal white. `current` only stays lit while
+    // it is also the focus, so scrubbing never leaves two highlighted rows.
+    final cardFill = scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest;
+    final filled = selecting ? selected : focus;
     final workspace = this.workspace;
     final Widget? marker = switch ((pending, running, unread)) {
       (final PendingKind kind, _, _) => Text(
@@ -154,21 +156,18 @@ class SessionTile extends StatelessWidget {
                 duration: AppMotion.of(context, AppMotion.quick),
                 curve: AppMotion.std,
                 builder: (context, t, child) {
-                  final fill = selecting
-                      ? sessionSelectionColor(context)
-                      : focus
-                      ? focusFill
-                      : sessionSelectionColor(context);
+                  final fill = selecting ? sessionSelectionColor(context) : cardFill;
                   return Ink(
                     decoration: ShapeDecoration(
                       color: fill.withValues(alpha: fill.a * t),
-                      shape: focus ? Squircle.border(AppShape.md, side: focusSide) : shape,
+                      shape: shape,
                       shadows: focus
                           ? [
                               BoxShadow(
-                                color: scheme.primary.withValues(alpha: 0.14),
-                                blurRadius: 14,
-                                offset: const Offset(0, 5),
+                                color: scheme.shadow.withValues(alpha: 0.45),
+                                blurRadius: 26,
+                                offset: const Offset(0, 12),
+                                spreadRadius: -18,
                               ),
                             ]
                           : null,

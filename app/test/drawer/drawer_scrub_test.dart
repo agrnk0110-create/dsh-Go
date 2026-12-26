@@ -100,6 +100,31 @@ void main() {
     expect(tester.getRect(_tile('s3')).height, closeTo(SessionTile.height, 0.01));
   });
 
+  testWidgets('the focus is a white card, and moving the focus leaves the old current row unfilled', (tester) async {
+    await _pump(tester);
+    final scheme = Theme.of(tester.element(_tile('s3'))).colorScheme;
+    ShapeDecoration decoration(String id) =>
+        tester.widget<Ink>(find.descendant(of: _tile(id), matching: find.byType(Ink)).first).decoration!
+            as ShapeDecoration;
+
+    expect(decoration('s3').color, scheme.surfaceContainerLowest);
+    expect(decoration('s3').shadows, hasLength(1));
+    expect(decoration('s2').color!.a, 0);
+    expect(decoration('s2').shadows, isNull);
+
+    final gesture = await _hold(tester, tester.getCenter(_tile('s4')));
+    await gesture.moveBy(const Offset(0, -22));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(decoration('s2').color, scheme.surfaceContainerLowest);
+    expect(decoration('s2').shadows, hasLength(1));
+    expect(decoration('s3').color!.a, 0);
+    expect(decoration('s3').shadows, isNull);
+
+    await gesture.up();
+    await tester.pump();
+  });
+
   testWidgets('holding anywhere starts on the open conversation, not the pressed row', (tester) async {
     final opened = <String>[];
     final longPressed = <String>[];
