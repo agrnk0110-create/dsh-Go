@@ -10,9 +10,10 @@ import '../../common/status_dot.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../sessions_drawer.dart' show sessionSelectionColor;
+import 'session_scrub.dart';
 
-/// One conversation row: 44 high, the highlight on the 10 line, the title on
-/// the 20 line (plus [indent] inside a folder). At the end, one marker at
+/// One conversation row: 44 high, the highlight on the 30 line, the title on
+/// the 40 line (plus [indent] inside a folder). At the end, one marker at
 /// most: what it waits for (待确认 / 待回答), a breathing dot while it works,
 /// or a quiet dot when it moved on since it was last seen. In multi-select a
 /// check slides in before the title.
@@ -34,6 +35,8 @@ class SessionTile extends StatelessWidget {
     this.selecting = false,
     this.selected = false,
     this.badge,
+    this.tier = ScrubTier.rest,
+    this.deferLongPress = false,
   });
 
   final String title;
@@ -52,13 +55,20 @@ class SessionTile extends StatelessWidget {
   /// Shown as a small pin (inside folders; elsewhere 置顶 says it).
   final bool pinned;
 
-  /// Content inset from the 20 line (folder members: [folderIndent]).
+  /// Content inset from the 40 line (folder members: [folderIndent]).
   final double indent;
   final bool selecting;
   final bool selected;
 
   /// Optional plugin badge slot rendered beside the title (`drawer.sessionBadge`).
   final Widget? badge;
+
+  /// The drawer's focus tier while choosing a conversation by pushing up/down.
+  final ScrubTier tier;
+
+  /// The list owns the long press gesture and opens the menu on release, so
+  /// [onLongPress] only serves assistive technology here.
+  final bool deferLongPress;
 
   static const height = 44.0;
 
@@ -80,6 +90,11 @@ class SessionTile extends StatelessWidget {
     final colors = DshColors.of(context);
     final shape = Squircle.border(AppShape.md);
     final highlighted = selecting ? selected : current;
+    final focus = !selecting && tier == ScrubTier.focus;
+    final near = !selecting && tier == ScrubTier.near;
+    final focusFill = scheme.primary.withValues(alpha: scheme.brightness == Brightness.dark ? 0.28 : 0.14);
+    final focusSide = BorderSide(color: scheme.primary.withValues(alpha: 0.52), width: 1.5);
+    final filled = selecting ? selected : current || focus;
     final workspace = this.workspace;
     final Widget? marker = switch ((pending, running, unread)) {
       (final PendingKind kind, _, _) => Text(
@@ -102,6 +117,7 @@ class SessionTile extends StatelessWidget {
     // Touch and screen reader alike. Felt here: InkWell's own feedback is off for the long press.
     final tap = feelTap(onTap);
     final press = feelPress(onLongPress);
+    final inkPress = deferLongPress ? null : press;
     return Semantics(
       selected: highlighted,
       checked: selecting ? selected : null,
@@ -110,88 +126,122 @@ class SessionTile extends StatelessWidget {
       onTap: tap,
       onLongPress: press,
       excludeSemantics: true,
-      child: Pressable(
-        scale: 0.985,
-        behavior: HitTestBehavior.translucent,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: tap,
-            onLongPress: press,
-            // The long press is felt above; InkWell's own would buzz a second time.
-            enableFeedback: press == null,
-            customBorder: shape,
-            // Ink (not a container's decoration), so the splash draws over the
-            // fill; the fill fades in and out.
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(end: highlighted ? 1 : 0),
-              duration: AppMotion.of(context, AppMotion.quick),
-              curve: AppMotion.std,
-              builder: (context, t, child) {
-                final fill = sessionSelectionColor(context);
-                return Ink(
-                  decoration: ShapeDecoration(
-                    color: fill.withValues(alpha: fill.a * t),
-                    shape: shape,
-                  ),
-                  height: height,
-                  padding: EdgeInsets.only(left: 10 + indent, right: 10),
-                  child: child,
-                );
-              },
-              child: Row(
-                children: [
-                  _CheckSlot(selecting: selecting, selected: selected),
-                  Expanded(
-                    child: AnimatedDefaultTextStyle(
-                      duration: AppMotion.of(context, AppMotion.quick),
-                      curve: AppMotion.std,
-                      style: theme.textTheme.bodyLarge!.copyWith(
-                        fontSize: 15,
-                        height: 1.4,
-                        color: scheme.onSurface,
-                        fontWeight: current && !selecting ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                      child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      child: AnimatedScale(
+        scale: selecting
+            ? 1
+            : focus
+            ? 1.2
+            : near
+            ? 1.05
+            : 1,
+        duration: AppMotion.of(context, const Duration(milliseconds: 180)),
+        curve: AppMotion.std,
+        child: Pressable(
+          scale: 0.985,
+          behavior: HitTestBehavior.translucent,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: tap,
+              onLongPress: inkPress,
+              // The long press is felt above; InkWell's own would buzz a second time.
+              enableFeedback: press == null,
+              customBorder: shape,
+              // Ink (not a container's decoration), so the splash draws over the
+              // fill; the fill fades in and out.
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: filled ? 1 : 0),
+                duration: AppMotion.of(context, AppMotion.quick),
+                curve: AppMotion.std,
+                builder: (context, t, child) {
+                  final fill = selecting
+                      ? sessionSelectionColor(context)
+                      : focus
+                      ? focusFill
+                      : sessionSelectionColor(context);
+                  return Ink(
+                    decoration: ShapeDecoration(
+                      color: fill.withValues(alpha: fill.a * t),
+                      shape: focus ? Squircle.border(AppShape.md, side: focusSide) : shape,
+                      shadows: focus
+                          ? [
+                              BoxShadow(
+                                color: scheme.primary.withValues(alpha: 0.14),
+                                blurRadius: 14,
+                                offset: const Offset(0, 5),
+                              ),
+                            ]
+                          : null,
                     ),
-                  ),
-                  if (workspace != null) ...[
-                    const SizedBox(width: 7),
-                    ConstrainedBox(
-                      key: const ValueKey('workspace-name'),
-                      constraints: const BoxConstraints(maxWidth: 96),
-                      child: Text(
-                        workspace,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.textTertiary,
-                          fontSize: 11,
-                          height: 1.45,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0,
+                    height: height,
+                    padding: EdgeInsets.only(left: 10 + indent, right: 10),
+                    child: child,
+                  );
+                },
+                child: Row(
+                  children: [
+                    _CheckSlot(selecting: selecting, selected: selected),
+                    Expanded(
+                      child: AnimatedDefaultTextStyle(
+                        duration: AppMotion.of(context, AppMotion.quick),
+                        curve: AppMotion.std,
+                        style: theme.textTheme.bodyLarge!.copyWith(
+                          fontSize: focus
+                              ? 18
+                              : near
+                              ? 15.5
+                              : 15,
+                          height: 1.4,
+                          color: scheme.onSurface,
+                          fontWeight: selecting
+                              ? FontWeight.w400
+                              : focus
+                              ? FontWeight.w600
+                              : near
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                        ),
+                        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                    if (workspace != null) ...[
+                      const SizedBox(width: 7),
+                      ConstrainedBox(
+                        key: const ValueKey('workspace-name'),
+                        constraints: const BoxConstraints(maxWidth: 96),
+                        child: Text(
+                          workspace,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.textTertiary,
+                            fontSize: 11,
+                            height: 1.45,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0,
+                          ),
                         ),
                       ),
+                    ],
+                    ?badge,
+                    if (pinned) ...[
+                      const SizedBox(width: 8),
+                      Icon(AppIcons.pinActive, size: 14, color: colors.textTertiary),
+                    ],
+                    AnimatedSwitcher(
+                      duration: AppMotion.of(context, AppMotion.quick),
+                      layoutBuilder: (current, previous) =>
+                          Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
+                      child: marker == null
+                          ? const SizedBox.shrink(key: ValueKey('none'))
+                          : Padding(
+                              key: marker.key,
+                              padding: EdgeInsets.only(left: workspace == null ? 10 : 7),
+                              child: marker,
+                            ),
                     ),
                   ],
-                  ?badge,
-                  if (pinned) ...[
-                    const SizedBox(width: 8),
-                    Icon(AppIcons.pinActive, size: 14, color: colors.textTertiary),
-                  ],
-                  AnimatedSwitcher(
-                    duration: AppMotion.of(context, AppMotion.quick),
-                    layoutBuilder: (current, previous) =>
-                        Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
-                    child: marker == null
-                        ? const SizedBox.shrink(key: ValueKey('none'))
-                        : Padding(
-                            key: marker.key,
-                            padding: EdgeInsets.only(left: workspace == null ? 10 : 7),
-                            child: marker,
-                          ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

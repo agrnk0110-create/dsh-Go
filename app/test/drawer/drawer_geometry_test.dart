@@ -1,5 +1,5 @@
 // Measured alignment of the drawer's folders, filters and multi-select:
-// the 10 / 20 grid, equal row heights, folder members on the folder name's
+// the 30 / 40 grid, equal row heights, folder members on the folder name's
 // line, 完成 exactly where 新对话 was, the action bar as tall as the identity
 // bar. Numbers, not eyeballing.
 //
@@ -80,22 +80,25 @@ void main() {
       final name = _rect(tester, find.descendant(of: header, matching: find.text('工作')));
       final member = find.widgetWithText(SessionTile, '解释 proot 的 link2symlink');
       final memberTitle = _rect(tester, find.descendant(of: member, matching: find.text('解释 proot 的 link2symlink')));
-      final loose = find.widgetWithText(SessionTile, '修复登录按钮重复提交');
-      final looseTitle = _rect(tester, find.descendant(of: loose, matching: find.text('修复登录按钮重复提交')));
+      // s1 is the current row's upper neighbour and paints at 1.05×; measure
+      // a rest-tier loose row for the baseline grid.
+      final loose = find.widgetWithText(SessionTile, 'DeepSeek API 计费怎么算');
+      final looseTitle = _rect(tester, find.descendant(of: loose, matching: find.text('DeepSeek API 计费怎么算')));
 
-      // Equal heights, same 10 edges as a conversation row.
+      // Equal heights, same 30 edges as a conversation row; the extra inset
+      // leaves room for the focused row's 1.2× paint scale.
       expect(headerRect.height, _near(SessionTile.height));
       expect(_rect(tester, member).height, _near(SessionTile.height));
-      expect(headerRect.left - drawer.left, _near(10));
-      expect(drawer.right - headerRect.right, _near(10));
-      expect(_rect(tester, member).left - drawer.left, _near(10));
-      expect(drawer.right - _rect(tester, member).right, _near(10));
-      // Mark on the 20 line, centred in the row; members on the name's line.
-      expect(mark.left - drawer.left, _near(20));
+      expect(headerRect.left - drawer.left, _near(30));
+      expect(drawer.right - headerRect.right, _near(30));
+      expect(_rect(tester, member).left - drawer.left, _near(30));
+      expect(drawer.right - _rect(tester, member).right, _near(30));
+      // Mark on the 40 line, centred in the row; members on the name's line.
+      expect(mark.left - drawer.left, _near(40));
       expect(mark.center.dy, _near(headerRect.center.dy));
-      expect(name.left - drawer.left, _near(20 + SessionTile.folderIndent));
+      expect(name.left - drawer.left, _near(40 + SessionTile.folderIndent));
       expect(memberTitle.left, _near(name.left));
-      expect(looseTitle.left - drawer.left, _near(20));
+      expect(looseTitle.left - drawer.left, _near(40));
     });
 
     testWidgets('a closed folder hides its members; opening reveals them', (tester) async {
@@ -187,7 +190,7 @@ void main() {
       expect(count.center.dx, _near(drawer.center.dx));
     });
 
-    testWidgets('the check slides in on the 20 line; titles move one slot right', (tester) async {
+    testWidgets('the check slides in on the 40 line; titles move one slot right', (tester) async {
       final container = await _pump(tester);
       final drawer = _rect(tester, find.byType(SessionsDrawer));
       container.read(drawerSelectionProvider.notifier).start('s2');
@@ -195,10 +198,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       final loose = find.widgetWithText(SessionTile, '给设置页加深色模式');
       final title = _rect(tester, find.descendant(of: loose, matching: find.text('给设置页加深色模式')));
-      expect(title.left - drawer.left, _near(20 + SessionTile.checkSlot));
+      expect(title.left - drawer.left, _near(40 + SessionTile.checkSlot));
       final member = find.widgetWithText(SessionTile, '解释 proot 的 link2symlink');
       final memberTitle = _rect(tester, find.descendant(of: member, matching: find.text('解释 proot 的 link2symlink')));
-      expect(memberTitle.left - drawer.left, _near(20 + SessionTile.folderIndent + SessionTile.checkSlot));
+      expect(memberTitle.left - drawer.left, _near(40 + SessionTile.folderIndent + SessionTile.checkSlot));
     });
 
     testWidgets('the action bar is as tall as the identity bar; four equal keys on the 10 lines', (tester) async {

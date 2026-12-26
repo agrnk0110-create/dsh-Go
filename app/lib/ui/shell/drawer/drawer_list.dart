@@ -21,9 +21,10 @@ import '../../theme/motion.dart';
 import '../sessions_drawer.dart' show sessionTitle;
 import 'drawer_actions.dart';
 import 'folder_header.dart';
+import 'session_scrub.dart';
 import 'session_tile.dart';
 
-class DrawerConversationList extends ConsumerWidget {
+class DrawerConversationList extends ConsumerStatefulWidget {
   const DrawerConversationList({
     super.key,
     required this.onOpen,
@@ -50,58 +51,229 @@ class DrawerConversationList extends ConsumerWidget {
   final DateTime? now;
   final bool readOnly;
 
-  /// The list's padding: rows' edges on the drawer's 10 line.
-  static const padding = EdgeInsets.fromLTRB(10, 4, 10, 16);
+  /// The list's padding: rows start on the drawer's 30 line, leaving room for
+  /// the focused row's 1.2× scale inside the drawer's 10 line.
+  static const padding = EdgeInsets.fromLTRB(30, 4, 30, 16);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DrawerConversationList> createState() => _DrawerConversationListState();
+}
+
+class _DrawerConversationListState extends ConsumerState<DrawerConversationList> {
+  final _scroll = ScrollController();
+  final _rowKeys = <String, GlobalKey>{};
+  SessionScrub? _scrub;
+  String? _pressedRowId;
+  List<String> _visibleIds = const [];
+  Map<String, SessionSummary> _sessions = const {};
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  String? _currentGroup() {
+    final current = ref.read(currentSessionProvider);
+    if (current == null || widget.readOnly) return null;
+    return ref.read(drawerReplyVersionsProvider)?.drawerGroupId(current) ?? current;
+  }
+
+  /// The conversation under [global], if any: a row's paint box, or the blank
+  /// space between rows and section labels (which still starts choosing).
+  String? _rowAt(Offset global) {
+    for (final entry in _rowKeys.entries) {
+      final box = entry.value.currentContext?.findRenderObject();
+      if (box is RenderBox && box.hasSize && box.localToGlobal(Offset.zero).isFinite) {
+        final topLeft = box.localToGlobal(Offset.zero);
+        if ((topLeft & box.size).contains(global)) return entry.key;
+      }
+    }
+    return null;
+  }
+
+  /// Keeps the focused row fully in view (with a 6pt margin either side) by
+  /// scrolling the list, never following the finger directly.
+  void _revealFocus({bool animate = true, bool retry = false}) {
+    final id = _scrub?.focusId;
+    final viewport = context.findRenderObject();
+    if (id == null || !_scroll.hasClients || viewport is! RenderBox || !viewport.hasSize) return;
+    final box = _rowKeys[id]?.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) {
+      // A far-away row is not built yet. Bring the list near its index once,
+      // then let its row key do the exact alignment on the next frame.
+      if (retry) return;
+      final index = _visibleIds.indexOf(id);
+      if (index < 0) return;
+      final position = _scroll.position;
+      final fraction = _visibleIds.length == 1 ? 0.0 : index / (_visibleIds.length - 1);
+      _scroll.jumpTo(
+        (position.maxScrollExtent * fraction).clamp(position.minScrollExtent, position.maxScrollExtent).toDouble(),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrub != null) _revealFocus(retry: true);
+      });
+      return;
+    }
+    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    final bottom = top + box.size.height;
+    // The focused row paints 1.2× around its 44-high box: leave room for that
+    // overshoot so the enlarged row itself, not just its layout box, is visible.
+    const margin = 6.0;
+    final delta = top < margin
+        ? top - margin
+        : bottom > viewport.size.height - margin
+        ? bottom - (viewport.size.height - margin)
+        : 0.0;
+    if (delta == 0) return;
+    final position = _scroll.position;
+    final target = (position.pixels + delta).clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+    final motion = AppMotion.of(context, const Duration(milliseconds: 160));
+    if (animate && motion != Duration.zero) {
+      _scroll.animateTo(target, duration: motion, curve: Curves.easeOut);
+    } else {
+      _scroll.jumpTo(target);
+    }
+  }
+
+  void _onLongPressStart(LongPressStartDetails details) {
+    if (widget.readOnly || _visibleIds.isEmpty || _scrub != null) return;
+    if (ref.read(drawerSelectionProvider) != null) return;
+    final scrub = SessionScrub(ids: _visibleIds, currentId: _currentGroup())..begin(details.globalPosition.dy);
+    setState(() {
+      _scrub = scrub;
+      _pressedRowId = _rowAt(details.globalPosition);
+    });
+    Feel.press();
+    _revealFocus();
+  }
+
+  void _onLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
+    final scrub = _scrub;
+    if (scrub == null) return;
+    final before = scrub.focusIndex;
+    final move = scrub.move(details.globalPosition.dy);
+    if (scrub.focusIndex != before) {
+      setState(() {});
+      Feel.detent();
+      Feel.cue(Cue.on);
+      _revealFocus();
+    } else if (move == ScrubMove.edge) {
+      Feel.threshold();
+    }
+  }
+
+  void _onLongPressEnd(LongPressEndDetails details) {
+    final scrub = _scrub;
+    if (scrub == null) return;
+    final focusId = scrub.focusId;
+    final stepped = scrub.stepped;
+    final pressed = _pressedRowId;
+    setState(() {
+      _scrub = null;
+      _pressedRowId = null;
+    });
+    if (stepped) {
+      if (focusId != null) {
+        Feel.moment(Haptic.tap, Cue.settle);
+        widget.onOpen(focusId);
+      }
+      return;
+    }
+    final session = pressed == null ? null : _sessions[pressed];
+    if (session != null) widget.onLongPress(session);
+  }
+
+  void _onLongPressCancel() {
+    if (_scrub == null) return;
+    setState(() {
+      _scrub = null;
+      _pressedRowId = null;
+    });
+  }
+
+  Key _rowKey(String rid) => _rowKeys.putIfAbsent(rid, GlobalKey.new);
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final blocks = watchDrawerBlocks(ref, now: now);
+    final blocks = watchDrawerBlocks(ref, now: widget.now);
     if (blocks == null) return const SizedBox.shrink();
     final workspaceNames = ref.watch(drawerWorkspaceNamesProvider);
-    final selecting = !readOnly && ref.watch(drawerSelectionProvider.select((s) => s != null));
+    final selecting = !widget.readOnly && ref.watch(drawerSelectionProvider.select((s) => s != null));
     final filter = ref.watch(drawerFilterProvider);
     final current = ref.watch(currentSessionProvider);
     final versions = ref.watch(drawerReplyVersionsProvider);
     String rowId(String id) => versions?.drawerGroupId(id) ?? id;
-    final currentGroup = current == null || readOnly ? null : rowId(current);
+    final currentGroup = current == null || widget.readOnly ? null : rowId(current);
     final pending = ref.watch(pendingInteractionsProvider);
     final unread = ref.watch(unreadSessionIdsProvider);
     final sort = ref.watch(drawerViewProvider.select((v) => v.sort));
-    if (!readOnly && sort == DrawerSort.created) {
+    if (!widget.readOnly && sort == DrawerSort.created) {
       final ids = [
         for (final block in blocks)
           for (final s in block.items) s.sessionId,
       ];
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) ref.read(sessionCreatedProvider.notifier).ensure(ids);
+        if (mounted) ref.read(sessionCreatedProvider.notifier).ensure(ids);
       });
     }
     final selectionNotifier = ref.read(drawerSelectionProvider.notifier);
 
+    final visibleIds = drawerSelectableIds(blocks);
+    _visibleIds = visibleIds;
+    _sessions = {
+      for (final block in blocks)
+        for (final s in block.items) rowId(s.sessionId): s,
+    };
+    final idleFocus = visibleIds.isEmpty
+        ? null
+        : currentGroup != null && visibleIds.contains(currentGroup)
+        ? currentGroup
+        : visibleIds.first;
+    final scrub = _scrub;
+    final focusId = scrub != null && visibleIds.contains(scrub.focusId) ? scrub.focusId : idleFocus;
+    final focusIndex = widget.readOnly || selecting || focusId == null ? -1 : visibleIds.indexOf(focusId);
+    ScrubTier tierAt(int index) {
+      if (focusIndex < 0) return ScrubTier.rest;
+      final distance = (index - focusIndex).abs();
+      return distance == 0
+          ? ScrubTier.focus
+          : distance == 1
+          ? ScrubTier.near
+          : ScrubTier.rest;
+    }
+
     Widget tile(SessionSummary s, {bool inFolder = false, bool pinned = false}) {
       final id = s.sessionId;
+      final rid = rowId(id);
       final title = sessionTitle(s);
-      return Consumer(
-        key: ValueKey('session-${rowId(id)}'),
-        builder: (context, ref, _) => SessionTile(
-          title: title,
-          workspace: workspaceNames[id],
-          running: s.running,
-          current: id == current || rowId(id) == currentGroup,
-          pending: readOnly ? null : pending[id],
-          unread: !readOnly && unread.contains(id),
-          pinned: pinned,
-          indent: inFolder ? SessionTile.folderIndent : 0,
-          selecting: selecting,
-          selected: ref.watch(drawerSelectionProvider.select((s) => s?.contains(id) ?? false)),
-          badge: readOnly ? null : NativeSessionBadgeSlot(sessionId: id),
-          onTap: selecting ? () => selectionNotifier.toggle(id) : () => onOpen(id),
-          onLongPress: readOnly
-              ? null
-              : selecting
-              ? () => selectionNotifier.toggle(id)
-              : () => onLongPress(s),
+      final index = visibleIds.indexOf(rid);
+      return KeyedSubtree(
+        key: _rowKey(rid),
+        child: Consumer(
+          key: ValueKey('session-$rid'),
+          builder: (context, ref, _) => SessionTile(
+            title: title,
+            workspace: workspaceNames[id],
+            running: s.running,
+            current: id == current || rid == currentGroup,
+            pending: widget.readOnly ? null : pending[id],
+            unread: !widget.readOnly && unread.contains(id),
+            pinned: pinned,
+            indent: inFolder ? SessionTile.folderIndent : 0,
+            selecting: selecting,
+            selected: ref.watch(drawerSelectionProvider.select((s) => s?.contains(id) ?? false)),
+            badge: widget.readOnly ? null : NativeSessionBadgeSlot(sessionId: id),
+            tier: index < 0 ? ScrubTier.rest : tierAt(index),
+            deferLongPress: !widget.readOnly && !selecting,
+            onTap: selecting ? () => selectionNotifier.toggle(id) : () => widget.onOpen(id),
+            onLongPress: widget.readOnly
+                ? null
+                : selecting
+                ? () => selectionNotifier.toggle(id)
+                : () => widget.onLongPress(s),
+          ),
         ),
       );
     }
@@ -112,14 +284,14 @@ class DrawerConversationList extends ConsumerWidget {
     void add(Key key, WidgetBuilder builder) => rows.add((key: key, builder: builder));
     void addSessions(List<SessionSummary> items) {
       for (final s in items) {
-        add(ValueKey('session-${rowId(s.sessionId)}'), (_) => tile(s));
+        add(_rowKey(rowId(s.sessionId)), (_) => tile(s));
       }
     }
 
-    final showLeading = leading != null && filter == DrawerFilter.all && !selecting;
+    final showLeading = widget.leading != null && filter == DrawerFilter.all && !selecting;
     if (showLeading) {
       const key = ValueKey('leading');
-      add(key, (_) => KeyedSubtree(key: key, child: leading!));
+      add(key, (_) => KeyedSubtree(key: key, child: widget.leading!));
     }
     var foldersLabelled = false;
     for (final block in blocks) {
@@ -151,8 +323,11 @@ class DrawerConversationList extends ConsumerWidget {
                 ref.read(drawerViewProvider.notifier).toggleCollapsed(folder.id);
               },
               onLongPress: () {
-                if (readOnly) return;
-                Feel.unlessFelt(() => folderActionsFlow(context, ref, folder, onNewChat: onNewChat), Haptic.press);
+                if (widget.readOnly) return;
+                Feel.unlessFelt(
+                  () => folderActionsFlow(context, ref, folder, onNewChat: widget.onNewChat),
+                  Haptic.press,
+                );
               },
             ),
           );
@@ -178,12 +353,21 @@ class DrawerConversationList extends ConsumerWidget {
     final indices = {for (var i = 0; i < rows.length; i++) rows[i].key: i};
     return FluidFadeIn(
       key: ValueKey(filter),
-      child: ListView.builder(
-        physics: AppMotion.scrollPhysics(context),
-        padding: padding,
-        itemCount: rows.length,
-        itemBuilder: (context, index) => rows[index].builder(context),
-        findChildIndexCallback: (key) => indices[key],
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        excludeFromSemantics: true,
+        onLongPressStart: _onLongPressStart,
+        onLongPressMoveUpdate: _onLongPressMoveUpdate,
+        onLongPressEnd: _onLongPressEnd,
+        onLongPressCancel: _onLongPressCancel,
+        child: ListView.builder(
+          controller: _scroll,
+          physics: AppMotion.scrollPhysics(context),
+          padding: DrawerConversationList.padding,
+          itemCount: rows.length,
+          itemBuilder: (context, index) => rows[index].builder(context),
+          findChildIndexCallback: (key) => indices[key],
+        ),
       ),
     );
   }
