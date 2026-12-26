@@ -202,6 +202,16 @@ final class CommandNoticeRow extends ChatRow {
 
 const toolGroupThreshold = 3;
 
+/// 这一轮结束后过程收不收成摘要:正常完成的和被停下的(已停止)收;出错、
+/// 中断、到上限、被拦的轮留着摊开,提示行上的重试/继续才够得着。
+bool turnProcessFolds(TurnTrace trace) {
+  if (trace.running) return false;
+  return switch (trace.endReason?.kind) {
+    'completed' || 'aborted' => true,
+    _ => false,
+  };
+}
+
 /// How many times [deriveRows] ran: the streaming guard tests count it.
 @visibleForTesting
 int debugDeriveRowsCount = 0;
@@ -218,7 +228,7 @@ int debugDeriveRowsCount = 0;
 ///   的轮再接一张 [ArtifactCardRow](按 `turn/end` 对位);
 /// - 结束了的轮带回合脚注:挂在这一轮最后一条回复的操作行上,没有这样的
 ///   回复时单独一行 [TurnFootnoteRow];
-/// - [foldTurns] 时,正常结束的一轮每一片把过程收进一行 [TurnProcessRow]:
+/// - [foldTurns] 时,正常完成或被停下的轮每一片把过程收进一行 [TurnProcessRow]:
 ///   最后一片留最终回答,插话之前的片留它最后说的那句话(回答自己的思考也
 ///   收进去);用户消息不会被收进去;带原生卡片的调用,工具行收进去、卡片
 ///   本身留在外面(接在过程行后面);
@@ -471,7 +481,7 @@ List<ChatRow> deriveRows({
     var index = lastText;
     if (foldTurns && pieceStart != null) {
       if (done != null) {
-        if (compactTools || (done.endReason?.isCompleted ?? false)) index = fold(done, index, cut: cut);
+        if (compactTools || turnProcessFolds(done)) index = fold(done, index, cut: cut);
       } else if (!last && trace != null && trace.running) {
         // 运行中插话:插话前那一片也要保持折好的样子(只留最新过程/思考),
         // 否则一插话,之前折好的过程就全部摊开还收不回去。

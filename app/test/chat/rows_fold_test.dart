@@ -252,20 +252,37 @@ void main() {
       expect(live.whereType<AssistantRow>().map((r) => r.item.reasoning).where((r) => r.isNotEmpty), ['think 5', 'after 5']);
     });
 
-    for (final reason in ['aborted', 'error']) {
-      test('an $reason turn stays open, steered or not', () {
-        final rows = deriveRows(
-          items: [
-            ...steered,
-            NoticeChatItem(seq: 12, kind: reason, text: reason),
-          ],
-          turns: [_trace(0, 12, reason: reason)],
-          foldTurns: true,
-        );
-        expect(rows.whereType<TurnProcessRow>(), isEmpty);
-        expect(_types(rows).where((t) => t == UserRow), hasLength(2));
-      });
-    }
+    test('an error turn stays open, steered or not', () {
+      final rows = deriveRows(
+        items: [
+          ...steered,
+          const NoticeChatItem(seq: 12, kind: 'error', text: 'error'),
+        ],
+        turns: [_trace(0, 12, reason: 'error')],
+        foldTurns: true,
+      );
+      expect(rows.whereType<TurnProcessRow>(), isEmpty);
+      expect(_types(rows).where((t) => t == UserRow), hasLength(2));
+    });
+
+    test('a stopped turn folds its pieces like a finished one, labelled stopped', () {
+      final turn = _trace(0, 12, reason: 'aborted');
+      final rows = deriveRows(
+        items: [
+          ...steered,
+          const NoticeChatItem(seq: 12, kind: 'aborted', text: 'aborted'),
+        ],
+        turns: [turn],
+        foldTurns: true,
+      );
+      expect(_types(rows), [UserRow, TurnProcessRow, UserRow, TurnProcessRow, AssistantRow, NoticeRowData]);
+      _expectSane(rows);
+      final folds = rows.whereType<TurnProcessRow>().toList();
+      expect([for (final f in folds) f.key], ['tp0@6', 'tp0']);
+      expect(turnProcessLabel(folds.first), '已停止 · 2 次工具调用');
+      expect(turnProcessLabel(folds.last), '已停止 · 1 次工具调用');
+      expect(rows.whereType<AssistantRow>().last.footnote, same(turn));
+    });
 
     test('the change card covers the whole turn, after its answer', () {
       final rows = deriveRows(
@@ -351,7 +368,7 @@ void main() {
       expect(live.rows.single, isA<ToolCallRow>());
     });
 
-    test('a stopped turn after a folded one stays open', () {
+    test('a stopped turn after a folded one folds as well', () {
       final rows = deriveRows(
         items: [
           ...items,
@@ -363,7 +380,8 @@ void main() {
         ],
         foldTurns: true,
       );
-      expect(rows.whereType<TurnProcessRow>().map((f) => f.key), ['tp0']);
+      expect(rows.whereType<TurnProcessRow>().map((f) => f.key), ['tp0', 'tp6']);
+      expect(turnProcessLabel(rows.whereType<TurnProcessRow>().last), '已停止 · 2 次工具调用');
       expect(_calls(rows.skip(4).toList()), ['job', 'check']);
     });
   });

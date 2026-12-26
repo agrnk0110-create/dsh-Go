@@ -94,7 +94,7 @@ void main() {
     });
   });
 
-  test('a stopped turn stays open', () {
+  test('a stopped turn with only a reply has no process to fold', () {
     final t = ChatTranscript();
     for (final line in File('../packages/dsh_client/test/fixtures/follow_cancel.jsonl').readAsLinesSync()) {
       if (line.trim().isEmpty) continue;
@@ -103,6 +103,7 @@ void main() {
     expect(t.turns.where((x) => !x.running), isNotEmpty);
     final rows = deriveRows(items: t.items, turns: t.turns, foldTurns: true);
     expect(rows.whereType<TurnProcessRow>(), isEmpty);
+    expect(rows.whereType<AssistantRow>().single.footnote?.endReason?.kind, 'aborted');
   });
 
   group('synthetic', () {
@@ -154,6 +155,21 @@ void main() {
         foldTurns: true,
       );
       expect(rows.whereType<TurnProcessRow>(), isEmpty);
+    });
+
+    test('a stopped turn folds its process and is labelled stopped', () {
+      final rows = deriveRows(
+        items: [
+          user(1, 'q'),
+          tool('a', 'bash', {'command': 'ls'}),
+          assistant(3, 'partial'),
+        ],
+        turns: [trace(startSeq: 1, endSeq: 4, reason: 'aborted')],
+        foldTurns: true,
+      );
+      final process = rows.whereType<TurnProcessRow>().single;
+      expect(turnProcessLabel(process), '已停止 · 1 次工具调用');
+      expect(rows.whereType<AssistantRow>().single.footnote?.endReason?.kind, 'aborted');
     });
   });
 

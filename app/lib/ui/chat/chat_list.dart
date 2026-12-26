@@ -663,7 +663,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   }
 
   /// The fold rows (`tp<start>`) of the turns that were running in [before]
-  /// and ended complete in [after]: they settle into their fold.
+  /// and folded by the end they reached in [after]: they settle into it.
   static Iterable<String> _turnsSettling(List<TurnTrace> before, List<TurnTrace> after) {
     final runningTurns = {
       for (final turn in before)
@@ -671,8 +671,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     };
     return [
       for (final turn in after)
-        if (!turn.running && runningTurns.contains(turn.startSeq) && (turn.endReason?.isCompleted ?? false))
-          'tp${turn.startSeq}',
+        if (runningTurns.contains(turn.startSeq) && turnProcessFolds(turn)) 'tp${turn.startSeq}',
     ];
   }
 

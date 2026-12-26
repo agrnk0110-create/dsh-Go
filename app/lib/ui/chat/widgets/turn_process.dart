@@ -74,12 +74,32 @@ String turnProcessLabel(TurnProcessRow row, {bool open = false}) {
   }
   late final thoughts = row.rows.whereType<AssistantRow>().where((r) => r.item.reasoning.trim().isNotEmpty).length;
   return [
-    appL10n.commonCompleted,
+    _turnProcessEnd(row.trace),
     if (row.toolCalls > 0) appL10n.chatTurnToolCalls(row.toolCalls),
     if (row.messages > 0) appL10n.chatTurnMessages(row.messages),
     if (row.toolCalls == 0 && row.messages == 0 && thoughts > 0) appL10n.chatTurnThoughts(thoughts),
   ].join(' · ');
 }
+
+/// 摘要的前缀跟着这一轮怎么结束:被停下的是「已停止」,不是「已完成」。
+String _turnProcessEnd(TurnTrace trace) => switch (trace.endReason?.kind) {
+  'aborted' => appL10n.commonStopped,
+  'interrupted' => appL10n.chatInterrupted,
+  'error' => appL10n.chatTurnError,
+  'blocked' => appL10n.chatTurnBlocked,
+  'max-tokens' => appL10n.chatOutputLimitReached,
+  _ => appL10n.commonCompleted,
+};
+
+/// 折叠条前面的图标跟着这一轮怎么结束:被停下的不是打勾。
+IconData _turnProcessIcon(TurnTrace trace) => switch (trace.endReason?.kind) {
+  'aborted' => AppIcons.stopped,
+  'blocked' => AppIcons.blocked,
+  'error' => AppIcons.error,
+  'interrupted' => AppIcons.restart,
+  'max-tokens' => AppIcons.outputLimit,
+  _ => AppIcons.completed,
+};
 
 /// 运行中折叠条上的小字:`思考 4 · 运行 3 · 编辑 1`(只列出现过的种类)。
 String turnProcessStepBreakdown(TurnProcessRow row) {
@@ -371,7 +391,7 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
                 children: [
                   StreamLead(
                     child: Icon(
-                      widget.row.live ? AppIcons.running : AppIcons.completed,
+                      widget.row.live ? AppIcons.running : _turnProcessIcon(widget.row.trace),
                       size: 18,
                       color: DshColors.of(context).textTertiary,
                     ),

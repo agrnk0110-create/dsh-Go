@@ -78,7 +78,7 @@ class ChatRowsCache {
   }
 
   /// [deriveRows] reads a turn only through its number, its seq bounds, whether
-  /// it is running and whether it ended completed. Spans, usage and timing
+  /// it is running and how it ended. Spans, usage and timing
   /// feed the trajectory sheet (which reads the current turns) and the
   /// finished-turn footnote (rebuilt when the turn ends, as its endSeq and
   /// running state change). Comparing the whole trace would throw the row
@@ -95,7 +95,7 @@ class ChatRowsCache {
           before.startSeq != after.startSeq ||
           before.endSeq != after.endSeq ||
           before.running != after.running ||
-          (before.endReason?.isCompleted ?? false) != (after.endReason?.isCompleted ?? false)) {
+          before.endReason?.kind != after.endReason?.kind) {
         return false;
       }
     }
