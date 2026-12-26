@@ -917,6 +917,7 @@ class _WorkspaceLine extends StatelessWidget {
               tone: status.tone,
               size: _ChatHeaderState._connectionDot,
               alwaysBreathe: true,
+              breatheInLightMode: true,
               breatheStep: const Duration(milliseconds: 100),
               breatheHalfPeriod: status.tone == StatusTone.ok
                   ? const Duration(milliseconds: 2400)

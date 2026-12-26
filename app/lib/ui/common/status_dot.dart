@@ -46,6 +46,7 @@ class StatusDot extends StatefulWidget {
     this.breatheHalfPeriod = const Duration(milliseconds: 1200),
     this.breatheMinOpacity = 0.35,
     this.breatheStep,
+    this.breatheInLightMode = false,
     this.breatheFor,
   });
 
@@ -74,6 +75,12 @@ class StatusDot extends StatefulWidget {
   /// The header's connection light steps at 10 Hz so a permanent breath
   /// repaints the dot ten times a second rather than sixty or a hundred-twenty.
   final Duration? breatheStep;
+
+  /// Keep breathing when only the in-app light mode turned animations off
+  /// (`MediaQuery.disableAnimations`). The header connection light is a status
+  /// signal and its stepped breath costs ten timer ticks a second, so the
+  /// light mode keeps it; the system reduce-motion setting still stops it.
+  final bool breatheInLightMode;
 
   static Color colorFor(BuildContext context, StatusTone tone) {
     final colors = DshColors.of(context);
@@ -153,8 +160,10 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
 
   void _sync() {
     final tickersEnabled = TickerMode.valuesOf(context).enabled;
-    final shouldPulse =
-        (widget.tone == StatusTone.busy || (widget.alwaysBreathe && _windowOpen)) && !AppMotion.reduced(context);
+    final reduced = widget.breatheInLightMode
+        ? WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations
+        : AppMotion.reduced(context);
+    final shouldPulse = (widget.tone == StatusTone.busy || (widget.alwaysBreathe && _windowOpen)) && !reduced;
     // A permanent breath must not schedule a frame per vsync: on desktop Skia
     // that is a full-window swapchain present, on phones a needless wake-up.
     // Step the opacity on a timer instead; desktop busy dots keep their 15 Hz.
@@ -171,10 +180,7 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
       _passive.setActive(false);
     } else if (shouldPulse) {
       _steppedPulse?.stop();
-      final pulse = _pulse ??= AnimationController(
-        vsync: this,
-        duration: widget.breatheHalfPeriod,
-      );
+      final pulse = _pulse ??= AnimationController(vsync: this, duration: widget.breatheHalfPeriod);
       final periodChanged = pulse.duration != widget.breatheHalfPeriod;
       if (periodChanged) pulse.duration = widget.breatheHalfPeriod;
       if (_opacity == null || identical(_opacity, _steppedPulse) || _pulseFloor != widget.breatheMinOpacity) {

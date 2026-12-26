@@ -143,6 +143,7 @@ void main() {
       expect(dot.breatheHalfPeriod, const Duration(milliseconds: 2400));
       expect(dot.breatheMinOpacity, 0.55);
       expect(dot.breatheStep, const Duration(milliseconds: 100));
+      expect(dot.breatheInLightMode, isTrue);
       expect(find.bySemanticsLabel('已连接'), findsOneWidget);
       final title = tester.getRect(find.text('增加一个新需求'));
       final line = tester.getRect(find.text('DSHgo'));
@@ -196,6 +197,7 @@ void main() {
       expect(dot.breatheHalfPeriod, const Duration(milliseconds: 1200));
       expect(dot.breatheMinOpacity, 0.40);
       expect(dot.breatheStep, const Duration(milliseconds: 100));
+      expect(dot.breatheInLightMode, isTrue);
       expect(tester.takeException(), isNull);
       semantics.dispose();
     });

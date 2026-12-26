@@ -11,7 +11,12 @@ void main() {
     ),
   );
 
-  Widget stepped(StatusTone tone, {bool disableAnimations = false, bool tickers = true}) => MaterialApp(
+  Widget stepped(
+    StatusTone tone, {
+    bool disableAnimations = false,
+    bool tickers = true,
+    bool breatheInLightMode = false,
+  }) => MaterialApp(
     theme: buildLightTheme(),
     home: MediaQuery(
       data: MediaQueryData(disableAnimations: disableAnimations),
@@ -21,6 +26,7 @@ void main() {
           body: StatusDot(
             tone: tone,
             alwaysBreathe: true,
+            breatheInLightMode: breatheInLightMode,
             breatheStep: const Duration(milliseconds: 100),
             breatheHalfPeriod: tone == StatusTone.ok
                 ? const Duration(milliseconds: 2400)
@@ -116,5 +122,30 @@ void main() {
     expect(opacityOf(tester), 1.0);
     await tester.pump(const Duration(milliseconds: 2000));
     expect(opacityOf(tester), 1.0);
+  });
+
+  testWidgets('light mode turns animations off but the header breath keeps going', (tester) async {
+    await tester.pumpWidget(stepped(StatusTone.ok, disableAnimations: true, breatheInLightMode: true));
+    await tester.pump();
+    expect(opacityOf(tester), 1.0);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(opacityOf(tester), lessThan(1.0));
+    await tester.pump(const Duration(milliseconds: 2300));
+    expect(opacityOf(tester), closeTo(0.55, 0.002));
+  });
+
+  testWidgets('system reduce motion still stops the header breath in light mode', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(stepped(StatusTone.ok, disableAnimations: true, breatheInLightMode: true));
+    await tester.pump();
+    final fade = find.descendant(of: find.byType(StatusDot), matching: find.byType(FadeTransition));
+    expect(fade, findsNothing);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(fade, findsNothing);
+    expect(tester.binding.hasScheduledFrame, isFalse);
   });
 }
