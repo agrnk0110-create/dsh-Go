@@ -5,6 +5,7 @@
 import 'package:dsh_app/ui/chat/widgets/message_link_card.dart';
 import 'package:dsh_app/ui/chat/widgets/user_bubble.dart';
 import 'package:dsh_app/ui/chat/widgets/assistant_message.dart';
+import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -183,6 +184,45 @@ void main() {
       await tester.tap(find.text('docs.example.com'));
       await tester.pump();
       expect(calls.any((c) => c.arguments.toString().contains(url)), isTrue);
+    });
+
+    testWidgets('a copied row turns into an in-place receipt and settles back', (tester) async {
+      usePhoneView(tester);
+      final clipboard = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') clipboard.add((call.arguments as Map)['text'] as String);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+      await tester.pumpWidget(
+        testApp(
+          Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: MessageLinkCard(links: scanMessageLinks('https://a.test/one https://b.test/two').links),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已复制'), findsNothing);
+      expect(find.byIcon(AppIcons.openLink), findsNWidgets(2));
+
+      await tester.longPress(find.text('a.test'));
+      await tester.pump();
+      expect(clipboard, ['https://a.test/one']);
+      expect(find.text('已复制'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byIcon(AppIcons.done), findsOneWidget);
+      expect(find.byIcon(AppIcons.openLink), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 1400));
+      await tester.pumpAndSettle();
+      expect(find.text('已复制'), findsNothing);
+      expect(find.byIcon(AppIcons.done), findsNothing);
+      expect(find.byIcon(AppIcons.openLink), findsNWidgets(2));
     });
   });
 

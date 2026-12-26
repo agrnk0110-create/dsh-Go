@@ -284,12 +284,44 @@ class MessageLinkCard extends StatefulWidget {
 }
 
 class _MessageLinkCardState extends State<MessageLinkCard> {
+  /// Long enough to read the receipt, short enough that the next tap is not
+  /// still showing it.
+  static const _copiedFor = Duration(milliseconds: 1400);
+
   bool _expanded = false;
+  int? _copiedIndex;
+  Timer? _copiedReset;
+
+  @override
+  void dispose() {
+    _copiedReset?.cancel();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(MessageLinkCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.links.length != widget.links.length) _expanded = false;
+    var changed = oldWidget.links.length != widget.links.length;
+    for (var i = 0; !changed && i < widget.links.length; i++) {
+      changed = oldWidget.links[i].url != widget.links[i].url;
+    }
+    if (changed) {
+      _expanded = false;
+      _copiedReset?.cancel();
+      _copiedReset = null;
+      _copiedIndex = null;
+    }
+  }
+
+  Future<void> _copy(int index) async {
+    await copyMessage(context, widget.links[index].url, toast: false);
+    if (!mounted) return;
+    setState(() => _copiedIndex = index);
+    _copiedReset?.cancel();
+    _copiedReset = Timer(_copiedFor, () {
+      _copiedReset = null;
+      if (mounted) setState(() => _copiedIndex = null);
+    });
   }
 
   @override
@@ -301,51 +333,100 @@ class _MessageLinkCardState extends State<MessageLinkCard> {
     final links = widget.links;
     final shown = _expanded ? links : links.take(widget.collapsed).toList();
     final hasHidden = links.length > widget.collapsed;
+    final copiedIndex = _copiedIndex;
+    final copied = copiedIndex != null && copiedIndex < links.length;
 
-    return Material(
-      color: surfaces.card.fallbackFill,
-      shape: RoundedSuperellipseBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: surfaces.card.hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 9, 12, 3),
-            child: Text(
-              l10n.chatLinkCardTitle(links.length),
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.textTertiary,
-                fontWeight: FontWeight.w600,
-                letterSpacing: .3,
-                height: 1.3,
-              ),
-            ),
+    // The card itself is the receipt: its edge and fill turn green in place
+    // for a moment, then settle back. No floating bar covering the composer.
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: copied ? 1 : 0),
+      duration: AppMotion.of(context, AppMotion.quick),
+      curve: Curves.easeOut,
+      builder: (context, ack, _) {
+        final fill = Color.lerp(surfaces.card.fallbackFill, colors.successContainer.withValues(alpha: 0.55), ack)!;
+        final edge = Color.lerp(surfaces.card.hairline, Color.lerp(colors.successContainer, colors.success, 0.3), ack)!;
+        final rule = Color.lerp(surfaces.card.hairline, colors.success.withValues(alpha: 0.18), ack)!;
+        return Material(
+          color: fill,
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: edge),
           ),
-          for (var index = 0; index < shown.length; index++) ...[
-            if (index > 0) Divider(height: 1, thickness: 1, indent: 12, endIndent: 12, color: surfaces.card.hairline),
-            _LinkRow(link: shown[index]),
-          ],
-          if (hasHidden) ...[
-            Divider(height: 1, thickness: 1, indent: 12, endIndent: 12, color: surfaces.card.hairline),
-            _ExpandRow(
-              label: _expanded ? l10n.commonCollapse : l10n.chatLinkCardShowAll,
-              onTap: () => setState(() => _expanded = !_expanded),
-            ),
-          ],
-        ],
-      ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 9, 12, 3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.chatLinkCardTitle(links.length),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.textTertiary,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: .3,
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                    AnimatedSwitcher(
+                      duration: AppMotion.of(context, AppMotion.quick),
+                      child: copied
+                          ? Semantics(
+                              key: const ValueKey('link-card-copied'),
+                              liveRegion: true,
+                              label: l10n.commonCopied,
+                              excludeSemantics: true,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(AppIcons.success, size: 12, color: colors.success),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    l10n.commonCopied,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.success,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 11,
+                                      height: 1.3,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : const SizedBox.shrink(key: ValueKey('link-card-idle')),
+                    ),
+                  ],
+                ),
+              ),
+              for (var index = 0; index < shown.length; index++) ...[
+                if (index > 0) Divider(height: 1, thickness: 1, indent: 12, endIndent: 12, color: rule),
+                _LinkRow(link: shown[index], copied: index == copiedIndex, onCopy: () => _copy(index)),
+              ],
+              if (hasHidden) ...[
+                Divider(height: 1, thickness: 1, indent: 12, endIndent: 12, color: rule),
+                _ExpandRow(
+                  label: _expanded ? l10n.commonCollapse : l10n.chatLinkCardShowAll,
+                  onTap: () => setState(() => _expanded = !_expanded),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
 class _LinkRow extends StatelessWidget {
-  const _LinkRow({required this.link});
+  const _LinkRow({required this.link, required this.copied, required this.onCopy});
 
   final MessageLink link;
+  final bool copied;
+  final VoidCallback onCopy;
 
   @override
   Widget build(BuildContext context) {
@@ -353,17 +434,16 @@ class _LinkRow extends StatelessWidget {
     final colors = DshColors.of(context);
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
-    void copy() => unawaited(copyMessage(context, link.url));
 
     return Semantics(
       button: true,
       label: '${l10n.commonOpen} ${link.host}${link.detail}',
       excludeSemantics: true,
       onTap: () => _openLink(link),
-      onLongPress: copy,
+      onLongPress: onCopy,
       child: InkWell(
         onTap: () => _openLink(link),
-        onLongPress: copy,
+        onLongPress: onCopy,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
@@ -405,7 +485,18 @@ class _LinkRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(AppIcons.openLink, size: 17, color: primary),
+                AnimatedSwitcher(
+                  duration: AppMotion.of(context, AppMotion.quick),
+                  child: copied
+                      ? Container(
+                          key: const ValueKey('link-card-tick'),
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(color: colors.successContainer, shape: BoxShape.circle),
+                          child: Icon(AppIcons.done, size: 13, color: colors.success),
+                        )
+                      : Icon(AppIcons.openLink, key: const ValueKey('link-card-open'), size: 17, color: primary),
+                ),
               ],
             ),
           ),
