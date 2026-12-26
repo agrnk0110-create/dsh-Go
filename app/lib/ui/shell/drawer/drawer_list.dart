@@ -144,7 +144,7 @@ class _DrawerConversationListState extends ConsumerState<DrawerConversationList>
       _scrub = scrub;
       _pressedRowId = _rowAt(details.globalPosition);
     });
-    Feel.press();
+    Feel.haptic(Haptic.press);
     _revealFocus();
   }
 
@@ -156,7 +156,6 @@ class _DrawerConversationListState extends ConsumerState<DrawerConversationList>
     if (scrub.focusIndex != before) {
       setState(() {});
       Feel.detent();
-      Feel.cue(Cue.on);
       _revealFocus();
     } else if (move == ScrubMove.edge) {
       Feel.threshold();
@@ -175,7 +174,7 @@ class _DrawerConversationListState extends ConsumerState<DrawerConversationList>
     });
     if (stepped) {
       if (focusId != null) {
-        Feel.moment(Haptic.tap, Cue.settle);
+        Feel.tap();
         widget.onOpen(focusId);
       }
       return;
