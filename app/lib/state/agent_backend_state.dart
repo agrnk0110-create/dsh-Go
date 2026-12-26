@@ -478,7 +478,7 @@ class AgentChatController extends Notifier<AgentChatView> {
   final _transcript = AgentTranscript();
   final _toasts = StreamController<String>.broadcast();
   /// Coalescing window for pure streaming deltas, from the performance
-  /// profile (100 ms normally, 500 ms in lightweight), matching [ChatController].
+  /// profile (100 ms normally, 300 ms in lightweight), matching [ChatController].
   Duration get _streamBatchWindow => ref.read(performanceDefaultsProvider).streamPublishWindow;
 
   AgentChannel? _channel;

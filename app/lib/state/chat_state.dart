@@ -1306,11 +1306,11 @@ class ChatController extends Notifier<ChatState> {
   }
 
   /// The streaming publication interval from the performance profile: 100 ms
-  /// normally, 500 ms in lightweight (2 Hz, still far above reading speed).
+  /// normally, 300 ms in lightweight (3 Hz, still far above reading speed).
   /// On a phone every publication lays the live draft out again; the slower
   /// cadence gives that frame work back on the tier that already gave up its
   /// animations. Non-streaming events keep the normal window so a sent
-  /// message, a stop or an approval never waits half a second.
+  /// message, a stop or an approval never waits for that slower window.
   Duration get _streamPublishWindow => ref.read(performanceDefaultsProvider).streamPublishWindow;
 
   /// Only the streaming flow may wait for the slower lightweight window:

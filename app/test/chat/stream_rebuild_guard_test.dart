@@ -331,6 +331,7 @@ void main() {
       }
     });
     expect(tester.takeException(), isNull);
+    await g.settle(tester);
     final draft = g.state.items.whereType<AssistantChatItem>().last;
     expect(draft.streaming, isTrue);
     expect(draft.text, contains('第${_deltas - 1}段'));
@@ -368,7 +369,7 @@ void main() {
     await g.unmount(tester);
   });
 
-  testWidgets('a live draft publishes on the 500 ms lightweight window', (tester) async {
+  testWidgets('a live draft publishes on the 300 ms lightweight window', (tester) async {
     final g = _Guard();
     addTearDown(g.dispose);
     await g.mount(tester);
@@ -382,26 +383,26 @@ void main() {
 
     // Every draft — short or long — waits for the one lightweight window.
     g.chunk(const TextDeltaChunk(0, '短'));
-    await tester.pump(const Duration(milliseconds: 499));
-    expect(draft(), '开始', reason: 'the lightweight window is 500 ms');
+    await tester.pump(const Duration(milliseconds: 299));
+    expect(draft(), '开始', reason: 'the lightweight window is 300 ms');
     await tester.pump(const Duration(milliseconds: 1));
     expect(draft(), '开始短');
 
     g.chunk(TextDeltaChunk(0, '字' * 2000));
-    await tester.pump(const Duration(milliseconds: 499));
+    await tester.pump(const Duration(milliseconds: 299));
     expect(draft(), '开始短');
     await tester.pump(const Duration(milliseconds: 1));
     expect(draft().length, 2003);
 
     g.chunk(const TextDeltaChunk(0, '续'));
-    await tester.pump(const Duration(milliseconds: 499));
+    await tester.pump(const Duration(milliseconds: 299));
     expect(draft().length, 2003);
     await tester.pump(const Duration(milliseconds: 1));
     expect(draft().endsWith('续'), isTrue);
     await g.unmount(tester);
   });
 
-  testWidgets('reasoning publishes on the same 500 ms window', (tester) async {
+  testWidgets('reasoning publishes on the same 300 ms window', (tester) async {
     final g = _Guard();
     addTearDown(g.dispose);
     await g.mount(tester);
@@ -413,7 +414,7 @@ void main() {
     expect(g.state.items.whereType<AssistantChatItem>().last.reasoning, '想');
 
     g.chunk(ReasoningDeltaChunk(0, '思' * 2000));
-    await tester.pump(const Duration(milliseconds: 499));
+    await tester.pump(const Duration(milliseconds: 299));
     expect(g.state.items.whereType<AssistantChatItem>().last.reasoning, '想');
     await tester.pump(const Duration(milliseconds: 1));
     expect(g.state.items.whereType<AssistantChatItem>().last.reasoning.length, 2001);
@@ -437,7 +438,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 99));
     expect(draft().endsWith('续'), isFalse, reason: 'the structural event flushes on the 100 ms window');
     await tester.pump(const Duration(milliseconds: 1));
-    expect(draft().endsWith('续'), isTrue, reason: 'a structural change must not wait for the 500 ms draft window');
+    expect(draft().endsWith('续'), isTrue, reason: 'a structural change must not wait for the 300 ms draft window');
     await g.unmount(tester);
   });
 
@@ -475,6 +476,8 @@ void main() {
     } finally {
       debugOnRebuildDirtyWidget = previous;
     }
+    // The loop pumps 100 ms per delta; a 300 ms window leaves the last draft pending.
+    await g.settle(tester);
     expect(g.state.items.whereType<AssistantChatItem>().last.text, '开始${'字' * _deltas}');
     debugPrint('[GUARD] jump button builds=$builds for $_deltas text deltas');
     expect(builds, 0);
@@ -572,6 +575,8 @@ void main() {
     } finally {
       debugOnRebuildDirtyWidget = previous;
     }
+    // The loop pumps 100 ms per delta; a 300 ms window leaves the last draft pending.
+    await g.settle(tester);
     expect(g.state.items.whereType<AssistantChatItem>().last.text, '开始${'字' * _deltas}');
     expect(builds, 0);
 
@@ -646,6 +651,7 @@ void main() {
       }
     });
     expect(tester.takeException(), isNull);
+    await g.settle(tester);
     expect((g.state.items.last as ToolChatItem).arguments, endsWith('dir${_deltas - 1}'));
     debugPrint(
       '[GUARD] tool arguments stream, deltas=$_deltas: '

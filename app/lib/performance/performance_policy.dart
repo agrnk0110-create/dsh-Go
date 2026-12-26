@@ -55,11 +55,11 @@ enum RefreshRateMode {
 }
 
 /// How often streaming text is published: ten times a second normally,
-/// still far above reading speed. Lightweight drops to twice a second (500
-/// ms) — a phone that has given up animation also stops laying out a live
-/// draft ten times a second for text nobody can read that fast.
+/// still far above reading speed. Lightweight drops to three times a second
+/// (300 ms) — a phone that has given up animation also stops laying out a
+/// live draft ten times a second for text nobody can read that fast.
 const Duration streamPublishWindowNormal = Duration(milliseconds: 100);
-const Duration streamPublishWindowLight = Duration(milliseconds: 500);
+const Duration streamPublishWindowLight = Duration(milliseconds: 300);
 
 /// Null per-feature values mean "use the current profile". Defaults are never persisted.
 class PerformancePrefs {
@@ -206,7 +206,7 @@ class PerformanceDefaults {
   final bool autoStartLocal;
   final bool recommendRemote;
 
-  /// The streaming publication interval for this profile: 100 ms, or 500 ms
+  /// The streaming publication interval for this profile: 100 ms, or 300 ms
   /// in lightweight.
   Duration get streamPublishWindow => lightweight ? streamPublishWindowLight : streamPublishWindowNormal;
 

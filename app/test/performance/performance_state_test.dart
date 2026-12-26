@@ -42,7 +42,7 @@ void main() {
         expect(policy.autoStartLocal, isFalse);
         expect(policy.recommendRemote, !full);
         expect(policy.keepEngineInBackground, isFalse);
-        expect(policy.streamPublishWindow, full ? const Duration(milliseconds: 100) : const Duration(milliseconds: 500));
+        expect(policy.streamPublishWindow, full ? const Duration(milliseconds: 100) : const Duration(milliseconds: 300));
       });
     }
 
@@ -60,7 +60,7 @@ void main() {
       );
       expect(light.blur, isFalse);
       expect(light.autoStartLocal, isFalse);
-      expect(light.streamPublishWindow, const Duration(milliseconds: 500));
+      expect(light.streamPublishWindow, const Duration(milliseconds: 300));
     });
 
     test('a temporary thermal profile does not rewrite explicit effect choices', () {
