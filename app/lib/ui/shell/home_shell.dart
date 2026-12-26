@@ -61,6 +61,7 @@ import 'adaptive/adaptive_rail.dart';
 import 'adaptive/adaptive_scaffold.dart';
 import 'drawer_drag.dart';
 import 'quick_panel.dart';
+import 'running_aurora.dart';
 import 'session_search_page.dart' show showSessionSearch;
 import 'sessions_drawer.dart';
 import 'system_entry_host.dart';
@@ -618,6 +619,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                           ),
                         ),
                       ),
+                      const Positioned.fill(child: RunningAurora()),
                     ],
                   ),
                 ),
